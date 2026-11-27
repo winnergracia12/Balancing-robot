@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Balancing Robot</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="root">
+  <header><h1>Balancing Robot</h1><span id="state" class="pill">--</span></header>
+  <div id="banner"></div>
+
+  <section class="card">
+    <h2>SUDUT PITCH (positif = condong ke depan)</h2>
+    <div id="pitch">--</div>
+    <div id="tilt"><div id="stick"></div></div>
+    <div id="reason"></div>
+    <div class="grid two">
+      <div><div class="k">Laju (&deg;/s)</div><div class="v" id="rate">--</div></div>
+      <div><div class="k">Titik seimbang (&deg;)</div><div class="v" id="sp">--</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>PID (diatur potensiometer)</h2>
+    <div class="grid">
+      <div><div class="k">Kp</div><div class="v" id="kp">--</div></div>
+      <div><div class="k">Ki</div><div class="v" id="ki">--</div></div>
+      <div><div class="k">Kd</div><div class="v" id="kd">--</div></div>
+    </div>
+    <div class="grid two spaced">
+      <div><div class="k">Keluaran PID (%)</div><div class="v" id="out">--</div></div>
+      <div><div class="k">PID ke motor</div><div class="v" id="pidon">--</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>MOTOR</h2>
+    <div class="grid two">
+      <div><div class="k">Kiri: perintah (%)</div><div class="v" id="mL">--</div></div>
+      <div><div class="k">Kanan: perintah (%)</div><div class="v" id="mR">--</div></div>
+      <div><div class="k">Kiri: rpm roda</div><div class="v" id="rpmL">--</div></div>
+      <div><div class="k">Kanan: rpm roda</div><div class="v" id="rpmR">--</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>BATERAI 2S</h2>
+    <div class="grid two">
+      <div><div class="k">Tegangan (V)</div><div class="v" id="vbat">--</div></div>
+      <div><div class="k">Perkiraan sisa (%)</div><div class="v" id="pct">--</div></div>
+    </div>
+    <div class="k" id="batnote"></div>
+  </section>
+
+  <footer id="foot">menunggu data...</footer>
+</main>
+<script src="/script.js"></script>
+</body>
+</html>

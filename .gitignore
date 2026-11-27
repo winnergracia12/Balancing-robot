@@ -1,0 +1,50 @@
+# Catatan kerja internal (berisi TODO), tidak diunggah.
+# Versi yang diunggah: docs/hardware_guide.md
+docs/hardware_pinout.md
+
+# Token, kredensial, email, dan rahasia lain
+.env
+.env.*
+*.pem
+*.key
+*.token
+*token*.txt
+credentials*
+secrets.*
+.netrc
+.git-credentials
+*.local
+*.local.*
+
+# Pengaturan editor/alat (sering berisi path komputer atau data akun)
+.vscode/
+.idea/
+.claude/
+*.code-workspace
+c_cpp_properties.json
+compile_commands.json
+arduino-cli.yaml
+.gitconfig
+
+# Hasil build Arduino (file .map/.elf memuat path komputer)
+build/
+*.bin
+*.elf
+*.hex
+*.map
+*.o
+*.d
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Log, sementara, dan file sistem
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+Thumbs.db
+desktop.ini
+.DS_Store

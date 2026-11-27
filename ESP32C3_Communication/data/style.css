@@ -1,0 +1,42 @@
+/* Tidak memakai font/library dari internet: ponsel di hotspot ESP32 tidak punya internet. */
+:root {
+  --bg: #f3f4f6; --card: #fff; --fg: #111827; --dim: #6b7280; --line: #e5e7eb;
+  --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --accent: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115; --card: #191c23; --fg: #e8eaf0; --dim: #9aa1ad; --line: #2a2f3a;
+    --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --accent: #60a5fa;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+main { max-width: 640px; margin: 0 auto; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 13px; margin: 0 0 8px; color: var(--dim); font-weight: 600; }
+
+.pill { padding: 4px 10px; border-radius: 99px; font-weight: 700; border: 2px solid currentColor; color: var(--dim); }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+
+#banner { display: none; background: var(--bad); color: #fff; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-weight: 600; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.grid.two { grid-template-columns: repeat(2, 1fr); }
+.grid.spaced { margin-top: 8px; }
+
+.k { color: var(--dim); font-size: 12px; }
+.k.warn { color: var(--warn); }
+.k.bad { color: var(--bad); font-weight: 700; }
+.v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+#pitch { font-size: 48px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+#tilt { height: 90px; position: relative; border-bottom: 3px solid var(--line); margin: 4px 24px 0; }
+#stick { position: absolute; bottom: 0; left: 50%; width: 8px; margin-left: -4px; height: 80px; background: var(--accent); border-radius: 4px; transform-origin: bottom center; }
+#reason { text-align: center; color: var(--dim); min-height: 1.4em; }
+
+.stale .card { opacity: .45; }
+footer { color: var(--dim); font-size: 12px; text-align: center; }
