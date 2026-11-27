@@ -49,7 +49,8 @@
 // Perintah PID:
 //   PID           cetak sekali: pot, gain, setpoint, error, suku P/I/D, keluaran
 //   PIDS          hidupkan/matikan cetak PID berkala
-//   SP <derajat>  ubah titik seimbang (dibatasi +-PID_SETPOINT_LIMIT_DEG, tidak tersimpan)
+//   SP <derajat>  ubah titik seimbang (dibatasi +-PID_SETPOINT_LIMIT_DEG). Disimpan di
+//                 flash saat motor tidak aktif (CPU berhenti 1-2 detik saat menyimpan)
 // Bila BALANCE_OUTPUT_ENABLE = 1: L/R/B/BRAKE ditolak, dan S = DISARM.
 //
 // Perintah baterai dan watchdog (tahap 6):
@@ -70,6 +71,7 @@
 #include "BalanceControl.h"
 #include "Safety.h"
 #include "Communication.h"
+#include "Storage.h"
 
 static char    cmdBuf[24];
 static uint8_t cmdLen      = 0;
@@ -130,7 +132,7 @@ inline void printHelp() {
   Serial.println(F("--- PERINTAH PID ---"));
   Serial.println(F("PID        cetak sekali (pot, gain, error, suku, keluaran)"));
   Serial.println(F("PIDS       hidup/mati cetak PID berkala"));
-  Serial.println(F("SP <deg>   ubah titik seimbang"));
+  Serial.println(F("SP <deg>   ubah titik seimbang (disimpan saat motor tidak aktif)"));
   Serial.println(F("--- BATERAI / WATCHDOG ---"));
   Serial.println(F("BAT        tegangan baterai dan ambang"));
   Serial.println(F("UART       status telemetri ke ESP32 dan pesan terakhir"));
@@ -377,7 +379,7 @@ inline bool parsePercent(const char *s, float &out) {
 // side: 'L', 'R' atau 'B' (kedua motor)
 inline void cmdDrive(char side, const char *arg) {
   if (BALANCE_OUTPUT_ENABLE) { Serial.println(F("ERR: perintah manual ditolak, PID memegang motor")); return; }
-  if (!motorsArmed) { Serial.println(F("ERR: motor belum ARM (ketik ARM)")); return; }
+  if (!motorsArmed) { Serial.println(F("ERR: motor belum ARM (tahan tombol PB10)")); return; }
   float pct;
   if (!parsePercent(arg, pct)) { Serial.println(F("ERR: format '<L|R|B> <-100..100>'")); return; }
 
@@ -428,12 +430,14 @@ inline void handleCommand(char *line) {
     cmdDrive('B', arg);
   } else if (strcmp(cmd, "BRAKE") == 0) {
     if (BALANCE_OUTPUT_ENABLE) Serial.println(F("ERR: perintah manual ditolak, PID memegang motor"));
-    else if (!motorsArmed) Serial.println(F("ERR: motor belum ARM (ketik ARM)"));
+    else if (!motorsArmed) Serial.println(F("ERR: motor belum ARM (tahan tombol PB10)"));
     else { motorsBrake(); Serial.println(F("OK brake")); }
   } else if (strcmp(cmd, "?") == 0 || strcmp(cmd, "STATUS") == 0) {
     printStatus();
   } else if (strcmp(cmd, "SCAN") == 0) {
-    cmdScan();
+    // Pemindaian bisa lama bila bus I2C bermasalah: jangan saat motor hidup
+    if (motorsArmed) Serial.println(F("ERR: SCAN ditolak saat ARMED (DISARM dulu)"));
+    else             cmdScan();
   } else if (strcmp(cmd, "IMU") == 0) {
     printImuStatus();
   } else if (strcmp(cmd, "STREAM") == 0) {
@@ -460,6 +464,8 @@ inline void handleCommand(char *line) {
     } else {
       pidSetpointDeg = sp;
       Serial.print(F("OK setpoint=")); Serial.print(pidSetpointDeg, 2); Serial.println(F("deg"));
+      storeRequestSave();
+      if (SP_SAVE_ENABLE && motorsArmed) Serial.println(F("[SP] akan disimpan setelah motor tidak aktif"));
     }
   } else if (strcmp(cmd, "BAT") == 0) {
     printBattery();
@@ -556,6 +562,13 @@ void setup() {
   encOk = encInit();            // TIM2 / TIM4 mode encoder; tidak menggerakkan apa pun
   if (!encOk) Serial.println(F("[ERROR] inisialisasi encoder gagal"));
 
+  storeLoad();                  // titik seimbang tersimpan (bila ada)
+  if (storeHasData) {
+    Serial.print(F("[SP] memakai nilai tersimpan ")); Serial.print(pidSetpointDeg, 2);
+    Serial.print(F("deg (config.h: ")); Serial.print((float)PID_SETPOINT_DEG, 2);
+    Serial.println(F("deg)"));
+  }
+
   pidInit();                    // ADC 12-bit, baca posisi awal potensiometer
   safetyInit();                 // tombol ARM; state awal DISARMED
   Serial.print(F("ARM hanya lewat tombol di PB10. Batas jatuh: "));
@@ -612,12 +625,21 @@ void loop() {
   readSerial();
   commUpdate();                 // telemetri ke ESP32; tidak pernah menunggu
 
+  const StoreResult sr = storeService();   // hanya menulis bila diminta dan motor tidak aktif
+  if (sr == STORE_SAVED) {
+    Serial.print(F("[SP] tersimpan: ")); Serial.print(storeSavedSp, 2); Serial.println(F("deg"));
+  } else if (sr == STORE_FAILED) {
+    Serial.println(F("[SP] GAGAL menyimpan ke flash"));
+  }
+
   if (motorsCheckTimeout()) {
     Serial.println(F("[TIMEOUT] tidak ada perintah baru -> motor berhenti (masih ARM)"));
   }
 
   const uint8_t calRes = imuCalPoll();
-  if (calRes != 0) balanceReset();   // bias gyro berubah / kalibrasi selesai: filter mulai dari accel lagi
+  // Bias gyro berubah: filter mulai dari accel lagi. Tidak saat ARMED (tombol bisa
+  // ditekan tepat pada putaran ketika kalibrasi selesai).
+  if (calRes != 0 && !motorsArmed) balanceReset();
   if (calRes == 1) {
     Serial.print(F("[CAL] selesai. bias[dps] X=")); Serial.print(imuGyroBias[0], 3);
     Serial.print(F(" Y="));  Serial.print(imuGyroBias[1], 3);

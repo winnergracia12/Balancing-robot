@@ -40,4 +40,10 @@ inline void wdgKick() {
   if (wdgRunning) IWatchdog.reload();
 }
 
+// Ubah batas waktu saat berjalan (juga memberi makan watchdog). Dipakai HANYA untuk
+// operasi lama saat motor tidak aktif (penghapusan flash); segera kembalikan.
+inline void wdgSetTimeout(uint32_t timeoutUs) {
+  if (wdgRunning) IWatchdog.set(timeoutUs);
+}
+
 #endif  // WATCHDOG_H

@@ -2,7 +2,8 @@
 // Safety.h  -  STM32_Balancing
 // Bagian dari TAHAP 6: aturan pemutusan motor dan ARM lewat tombol.
 // Termasuk pemutusan karena baterai rendah (pembacaan di Sensors.h). Watchdog ada di
-// Watchdog.h. Fault driver penuh dan deteksi encoder macet belum.
+// Watchdog.h. Fault driver aktif hanya bila USE_DRV_FAULT_PIN = 1. Deteksi encoder
+// macet belum ada.
 //
 // Aturan file (header-only, tanpa .cpp): hanya di-include SEKALI dari .ino,
 // fungsi "inline", variabel "static". Tanpa delay() dan tanpa alokasi dinamis.
@@ -16,7 +17,7 @@
 //   DISARMED : motor mati. Belum pernah ARM, atau dimatikan manual (DISARM / X).
 //   ARMED    : motor boleh digerakkan.
 //   TRIPPED  : dimatikan otomatis oleh safety (jatuh, data IMU basi, fault driver,
-//              sudut tidak valid). Alasan disimpan di safetyTripReason.
+//              sudut tidak valid, baterai rendah). Alasan di safetyTripReason.
 // Dari DISARMED maupun TRIPPED, jalan keluar satu-satunya adalah ARM yang lolos syarat.
 //
 // Tambahan keselamatan tombol:

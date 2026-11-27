@@ -256,9 +256,15 @@
 #define MOTOR_DEADBAND_PCT      0.0f     // duty minimum agar N20 mulai berputar; ukur dulu, lalu isi
 
 // Titik seimbang (derajat). Dapat diubah saat berjalan dengan perintah "SP <deg>"
-// (tidak tersimpan setelah reset; salin nilai yang pas ke sini).
+// Nilai dari "SP" disimpan di flash (SP_SAVE_ENABLE) dan MENGGANTIKAN nilai di bawah
+// pada boot berikutnya. Ketik "SP 0" untuk kembali ke nol.
 #define PID_SETPOINT_DEG        0.0f
 #define PID_SETPOINT_LIMIT_DEG  10.0f
+
+// Penyimpanan di flash (Storage.h). Menyimpan menghentikan CPU 1-2 detik atau lebih,
+// jadi hanya dilakukan saat motor tidak aktif.
+#define SP_SAVE_ENABLE          1
+#define STORE_WDG_TIMEOUT_US    10000000   // batas watchdog sementara saat menyimpan
 
 // -----------------------------------------------------------------------------
 // 13. BATERAI (VBAT)  -  TAHAP 6

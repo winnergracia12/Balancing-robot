@@ -438,7 +438,8 @@ inline bool imuUpdate() {
   imu.pitchAccDeg  = atan2f(-imu.accRobot[0], imu.accRobot[2]) * RAD_TO_DEG;
   imu.pitchRateDps = imu.gyroRobot[1];
 
-  if (imuCalActive) imuCalAccumulate();
+  // Hanya sampel layak: data macet (identik) akan terlihat "diam" dan lolos kalibrasi
+  if (imuCalActive && imuValid) imuCalAccumulate();
   return true;
 }
 

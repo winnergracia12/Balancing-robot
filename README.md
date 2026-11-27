@@ -99,6 +99,7 @@ baca bagian jalur 5 V di [docs/hardware_guide.md](docs/hardware_guide.md).
 │   ├── BalanceControl.h      filter sudut dan PID
 │   ├── Safety.h              ARM, pemutusan motor
 │   ├── Communication.h       telemetri ke ESP32
+│   ├── Storage.h             simpan titik seimbang di flash
 │   ├── Watchdog.h            watchdog
 │   └── build_opt.h           opsi compile (wajib ada)
 ├── ESP32C3_Communication/    sketch ESP32-C3
@@ -188,12 +189,17 @@ Serial Monitor 115200 dengan line ending *Newline*.
 | `SCAN`, `IMU`, `STREAM`, `CAL`, `STATS`, `REINIT` | IMU |
 | `ENC`, `ENCS`, `ENCZERO` | Encoder |
 | `SAFE` | Status safety dan filter |
-| `PID`, `PIDS`, `SP <derajat>` | PID dan titik seimbang |
+| `PID`, `PIDS`, `SP <derajat>` | PID dan titik seimbang (`SP` disimpan di flash) |
 | `BAT` | Tegangan baterai |
 | `UART` | Status telemetri |
 | `HANG` | Sengaja menghentikan program untuk memicu watchdog |
 
 Saat keluaran PID aktif, perintah motor manual ditolak dan `S` mematikan motor.
+`SCAN`, `CAL`, dan `REINIT` ditolak saat ARMED.
+
+**Titik seimbang tersimpan:** nilai dari `SP` ditulis ke sektor flash terakhir saat motor
+tidak aktif (program berhenti sekitar 1–2 detik) dan menggantikan `PID_SETPOINT_DEG` pada
+boot berikutnya. Ketik `SP 0` untuk mengembalikan ke nol.
 
 ### Web dashboard
 
