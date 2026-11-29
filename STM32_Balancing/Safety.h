@@ -1,8 +1,7 @@
 // =============================================================================
 // Safety.h  -  STM32_Balancing
 // ARM lewat tombol dan aturan pemutusan motor: jatuh, data IMU basi, sudut tidak
-// valid, fault driver, baterai rendah. Watchdog ada di Watchdog.h. Deteksi encoder
-// macet belum ada.
+// valid, fault driver, baterai rendah. Watchdog ada di Watchdog.h.
 //
 // Aturan file (header-only, tanpa .cpp): hanya di-include SEKALI dari .ino,
 // fungsi "inline", variabel "static". Tanpa delay() dan tanpa alokasi dinamis.

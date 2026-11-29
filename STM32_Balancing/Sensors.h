@@ -6,7 +6,7 @@
 // Aturan file (header-only, tanpa .cpp):
 //  - Hanya di-include SEKALI dari STM32_Balancing.ino; fungsi "inline",
 //    variabel "static".
-//  - Library: "SparkFun LSM6DS3 Breakout" (diuji kompilasi dengan 1.0.3) dan <Wire.h>.
+//  - Library: "SparkFun LSM6DS3 Breakout" dan <Wire.h>.
 //    Data dibaca lewat readRegisterRegion(), BUKAN readFloatAccelX() dkk., karena
 //    fungsi itu tidak melaporkan kegagalan I2C ke pemanggil.
 //

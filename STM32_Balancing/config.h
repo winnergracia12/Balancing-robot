@@ -112,7 +112,7 @@
 // Semua nilai register/sensitivitas mengikuti datasheet LSM6DS3.
 // Chip yang diterima: LSM6DS3 (WHO_AM_I 0x69) dan LSM6DS3TR-C (0x6A).
 #define IMU_I2C_CLOCK_HZ        100000   // 400000 hanya bila kabel pendek dan pull-up baik
-#define IMU_I2C_ADDR            0x6B     // SA0 modul terukur 3,2 V -> 0x6B (SA0 ke GND = 0x6A)
+#define IMU_I2C_ADDR            0x6B     // SA0 ke 3V3 = 0x6B, SA0 ke GND = 0x6A
 #define IMU_ODR_HZ              416      // pilihan: 104, 208, 416, 833, 1660 (accel dan gyro sama)
 #define IMU_ACCEL_FS_G          4        // pilihan: 2, 4, 8, 16
 #define IMU_GYRO_FS_DPS         500      // pilihan: 245, 500, 1000, 2000
@@ -135,9 +135,8 @@
 // Sudut pitch positif = bagian atas robot condong ke DEPAN.
 // Pemetaan sumbu sensor -> sumbu robot: SRC 0=X, 1=Y, 2=Z sensor; SIGN +1 / -1.
 // Harus permutasi sumbu bertanda dengan determinan +1 (bukan cermin); dicek saat init.
-// Bila pemasangan IMU berubah: jalankan STREAM sambil memiringkan robot, lalu
-// sesuaikan nilai di bawah. Saat ini: maju = -Y sensor, kiri = +X, atas = +Z.
-#define IMU_ROBOT_X_SRC   1        // diukur: condong depan -> accel Y sensor positif
+// Pemasangan pada robot ini: maju = -Y sensor, kiri = +X, atas = +Z.
+#define IMU_ROBOT_X_SRC   1
 #define IMU_ROBOT_X_SIGN  (-1)
 #define IMU_ROBOT_Y_SRC   0
 #define IMU_ROBOT_Y_SIGN  (+1)
@@ -150,7 +149,6 @@
 // pitch = alpha * (pitch + gyro*dt) + (1 - alpha) * pitchAccel,  alpha = tau / (tau + dt)
 // tau besar = lebih percaya gyro (halus, tetapi lambat membuang drift);
 // tau kecil = lebih percaya accel (cepat, tetapi ikut getaran/percepatan robot).
-// Nilai awal adalah titik mulai untuk disetel, bukan hasil pengukuran.
 #define FILTER_TAU_S            0.25f    // konstanta waktu (detik)
 #define FILTER_ACC_TRUST_G      0.25f    // accel dipakai bila | |a| - 1 g | <= nilai ini
 #define FILTER_MAX_DT_US        20000    // dt di atas ini (celah pembacaan) dipotong ke nilai ini
@@ -202,15 +200,12 @@
 // Motor: Hall encoder 7 PPR, rasio gearbox 50:1, roda 24 mm.
 // ENC_PPR = pulsa per KANAL per putaran poros MOTOR (sebelum gearbox).
 // Dengan hitung quadrature x4: 7 x 4 x 50 = 1400 hitungan per putaran RODA.
-// Cek: putar roda tepat 1 putaran dengan tangan, perintah ENC harus menunjukkan ~1400.
-// Bila ~28, berarti 7 PPR ada di poros keluaran: ubah ENC_GEAR_RATIO menjadi 1.
 #define ENC_PPR                 7        // pulsa per kanal per putaran poros motor
 #define ENC_GEAR_RATIO          50.0f    // rasio reduksi gearbox
 #define WHEEL_DIAMETER_MM       24.0f    // diameter roda
 
 // Pembalik tanda hitungan. Atur SETELAH arah motor benar (MOTOR_*_INVERT), sehingga
 // roda berputar MAJU = hitungan positif di kedua sisi.
-// Motor kiri/kanan terpasang berhadapan, jadi biasanya salah satu dibalik.
 #define ENC_L_INVERT            1
 #define ENC_R_INVERT            0
 
@@ -249,7 +244,7 @@
 // Keluaran positif = roda MAJU (mengejar badan yang condong ke depan).
 #define PID_OUTPUT_SIGN         (+1)     // jangan dipakai untuk menutupi IMU/motor terbalik
 
-// Gain maksimum saat potensiometer mentok. Titik awal untuk disetel, bukan hasil uji.
+// Gain maksimum saat potensiometer mentok (juga batas gain dari web).
 #define PID_KP_MAX              20.0f    // % duty per derajat
 #define PID_KI_MAX              50.0f    // % duty per (derajat x detik)
 #define PID_KD_MAX              1.0f     // % duty per (derajat/detik)
@@ -263,7 +258,7 @@
 
 #define PID_I_LIMIT_PCT         15.0f    // batas sumbangan suku integral (anti-windup)
 #define PID_SOFTSTART_MS        300      // keluaran naik bertahap setelah ARM
-#define MOTOR_DEADBAND_PCT      0.0f     // duty minimum agar N20 mulai berputar; ukur dulu, lalu isi
+#define MOTOR_DEADBAND_PCT      0.0f     // duty minimum agar N20 mulai berputar
 
 // Titik seimbang (derajat). Dapat diubah saat berjalan dengan perintah "SP <deg>"
 // Nilai dari "SP" disimpan di flash (SP_SAVE_ENABLE) dan MENGGANTIKAN nilai di bawah

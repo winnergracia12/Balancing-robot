@@ -48,7 +48,7 @@
 #define PIN_TFT_DC          10
 #define PIN_TFT_RST         3        // "RES"
 #define PIN_TFT_BLK         1        // backlight
-#define TFT_SPI_HZ          20000000 // bisa dinaikkan ke 40000000 setelah layar terbukti jalan
+#define TFT_SPI_HZ          20000000 // clock SPI layar (Hz)
 #define TFT_ROTATION        0        // 0..3, sesuai arah pemasangan
 #define TFT_BRIGHTNESS      255      // 0..255 (BLK aktif HIGH)
 #define TFT_REFRESH_MS      200      // selang pembaruan layar
