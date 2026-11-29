@@ -52,6 +52,21 @@ static uint32_t       commGood = 0, commBad = 0;
 static char   rxLine[240];
 static size_t rxLen     = 0;
 static bool   rxInFrame = false;
+static bool   rxText    = false;      // sedang menerima teks konsol STM32 ('#' / '+')
+static bool   rxTextEnd = true;       // '#' = akhir baris, '+' = berlanjut
+
+// Jembatan serial: ketikan di Serial Monitor USB -> STM32
+static char   usbLine[28];
+static size_t usbLen      = 0;
+static bool   usbOverflow = false;
+
+// Terminal web: salinan teks konsol STM32 (ditulis loop, dibaca task web) dan satu
+// perintah yang menunggu dikirim (ditulis task web, dikirim loop).
+static const uint32_t WEB_LOG_SIZE = 4096;
+static char           webLog[WEB_LOG_SIZE];
+static uint32_t       webLogTotal   = 0;      // jumlah karakter sejak boot
+static char           webCmd[28];
+static volatile bool  webCmdPending = false;
 
 // Perintah keluar. Diisi oleh task web, dikirim oleh loop().
 static volatile bool     cmdPending = false;
@@ -152,6 +167,42 @@ inline int batteryPercent(int32_t packMv) {
   return 100;
 }
 
+inline void webLogAppend(char c) {
+  if (c == '\0') return;
+  portENTER_CRITICAL(&telemetryMux);
+  webLog[webLogTotal % WEB_LOG_SIZE] = c;
+  webLogTotal++;
+  portEXIT_CRITICAL(&telemetryMux);
+}
+
+// Salin teks mulai posisi "from" (maks cap-1 karakter). Return posisi berikutnya.
+inline uint32_t webLogRead(uint32_t from, char *out, size_t cap) {
+  portENTER_CRITICAL(&telemetryMux);
+  const uint32_t total  = webLogTotal;
+  const uint32_t oldest = (total > WEB_LOG_SIZE) ? total - WEB_LOG_SIZE : 0;
+  if (from < oldest || from > total) from = oldest;     // tertinggal / ESP32 baru reset
+  size_t n = 0;
+  while (from < total && n + 1 < cap) out[n++] = webLog[from++ % WEB_LOG_SIZE];
+  portEXIT_CRITICAL(&telemetryMux);
+  out[n] = '\0';
+  return from;
+}
+
+// 0 = diantrikan, 1 = teks tidak sah, 2 = perintah sebelumnya belum terkirim.
+// Karakter dibatasi ketat agar baris baru / '>' / '$' tidak bisa disisipkan.
+inline uint8_t commQueueConsole(const char *line) {
+  const size_t len = strlen(line);
+  if (len == 0 || len >= sizeof(webCmd)) return 1;
+  for (size_t i = 0; i < len; i++) {
+    const char c = line[i];
+    if (!(isalnum((unsigned char)c) || c == ' ' || c == '.' || c == '-' || c == '+' || c == '?')) return 1;
+  }
+  if (webCmdPending) return 2;
+  memcpy(webCmd, line, len + 1);
+  webCmdPending = true;
+  return 0;
+}
+
 inline void commInit() {
   stmSerial.setRxBufferSize(512);                         // sebelum begin()
   stmSerial.begin(STM_UART_BAUD, SERIAL_8N1, PIN_UART_RX, PIN_UART_TX);
@@ -206,12 +257,67 @@ inline void commServiceCommand() {
   cmdTries++;
 }
 
+// Kirim ketikan USB ke STM32 sebagai ">perintah\n". "ESP" = status ESP32 sendiri.
+inline void commBridgeInput() {
+  int budget = 64;
+  while (budget-- > 0 && Serial.available() > 0) {
+    const char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (usbOverflow) {
+        Serial.println("[ESP] perintah terlalu panjang, diabaikan");
+      } else if (usbLen > 0) {
+        usbLine[usbLen] = '\0';
+        if (strcasecmp(usbLine, "ESP") == 0) {
+          Serial.printf("[ESP] telemetri baik=%lu rusak=%lu link=%d\n", (unsigned long)commGood,
+                        (unsigned long)commBad,
+                        (telemetryHave && millis() - telemetryRxMs <= LINK_TIMEOUT_MS) ? 1 : 0);
+          // alasanReset: 1 daya, 3 perangkat lunak, 4 panic/crash, 5-7 watchdog, 9 brownout
+          Serial.printf("[ESP] hidup=%lus heap=%lu heapMin=%lu alasanReset=%d\n",
+                        (unsigned long)(millis() / 1000), (unsigned long)ESP.getFreeHeap(),
+                        (unsigned long)ESP.getMinFreeHeap(), (int)esp_reset_reason());
+        } else {
+          stmSerial.print('>');
+          stmSerial.print(usbLine);
+          stmSerial.print('\n');
+        }
+      }
+      usbLen = 0;
+      usbOverflow = false;
+    } else if (usbLen < sizeof(usbLine) - 1) {
+      usbLine[usbLen++] = c;
+    } else {
+      usbOverflow = true;
+    }
+  }
+}
+
 // Panggil tiap loop()
 inline void commUpdate() {
+  commBridgeInput();
+  if (webCmdPending) {                                     // '!' = berasal dari web
+    stmSerial.print('!');
+    stmSerial.print(webCmd);
+    stmSerial.print('\n');
+    webCmdPending = false;
+  }
   int budget = 256;
   while (budget-- > 0 && stmSerial.available() > 0) {
     const char c = (char)stmSerial.read();
+    if (rxText) {                                          // teks konsol dari STM32
+      if (c == '\n') {
+        if (rxTextEnd) {
+          if (Serial.availableForWrite() > 0) Serial.write('\n');
+          webLogAppend('\n');
+        }
+        rxText = false;
+      } else {
+        if (Serial.availableForWrite() > 0) Serial.write(c);   // penuh: buang, jangan menunggu
+        if (c != '\r') webLogAppend(c);
+      }
+      continue;
+    }
     if (c == '$') { rxLen = 0; rxInFrame = true; continue; }
+    if (!rxInFrame && (c == '#' || c == '+')) { rxText = true; rxTextEnd = (c == '#'); continue; }
     if (!rxInFrame) continue;
 
     if (c == '\n' || c == '\r') {

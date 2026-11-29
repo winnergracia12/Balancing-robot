@@ -9,7 +9,7 @@
 // Keselamatan:
 //  - Saat boot motor NONAKTIF (duty 0, kedua input LOW = coast).
 //  - motorsSet() tidak berefek sebelum motorsArm() dipanggil.
-//  - Duty dibatasi MOTOR_MAX_DUTY_PCT.
+//  - Duty dibatasi motorsMaxDutyPct (awal MOTOR_MAX_DUTY_PCT).
 //  - motorsCheckTimeout() mematikan motor bila tidak ada perintah baru.
 //  - motorsStop() / motorsDisarm() = fungsi shutdown yang jelas.
 //
@@ -33,6 +33,16 @@ static bool     motorsArmed      = false;
 static bool     motorsLive       = false;     // true = ada perintah L/R yang aktif
 static uint32_t motorsLastCmdMs  = 0;
 static float    motorsCmdPct[2]  = {0.0f, 0.0f};
+
+static float motorsMaxDutyPct = MOTOR_MAX_DUTY_PCT;   // batas yang sedang berlaku
+
+// Ubah batas duty. Ditolak saat ARMED atau di luar rentang.
+inline bool motorsSetMaxDuty(float pct) {
+  const float lowest = max((float)MOTOR_MIN_DUTY_LIMIT_PCT, (float)MOTOR_DEADBAND_PCT);
+  if (motorsArmed || !(pct >= lowest && pct <= 100.0f)) return false;
+  motorsMaxDutyPct = pct;
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // Pin fault (opsional, default nonaktif)
@@ -100,6 +110,10 @@ inline bool motorsInit() {
   }
   motorTimer->resume();
   motorPwmHz = motorTimer->getOverflow(HERTZ_FORMAT);
+#if USE_DRV_SLEEP_PIN
+  digitalWrite(PIN_DRV_NSLEEP, HIGH);           // bangun setelah semua input motor 0
+  delay(DRV_WAKE_TIME_MS);
+#endif
 
   motorsArmed = false;
   motorsLive  = false;
@@ -131,10 +145,6 @@ inline bool motorsArm() {
   if (motorTimer == nullptr) return false;
   if (motorsFaultActive()) return false;
   motorsStop();
-#if USE_DRV_SLEEP_PIN
-  digitalWrite(PIN_DRV_NSLEEP, HIGH);            // bangunkan driver
-  delay(DRV_WAKE_TIME_MS);                       // satu kali saat ARM, bukan di jalur kontrol
-#endif
   motorsArmed     = true;
   motorsLastCmdMs = millis();
   return true;
@@ -142,22 +152,19 @@ inline bool motorsArm() {
 
 inline void motorsDisarm() {
   motorsStop();
-  motorsArmed = false;
-#if USE_DRV_SLEEP_PIN
-  digitalWrite(PIN_DRV_NSLEEP, LOW);             // driver tidur = output mati
-#endif
+  motorsArmed = false;                           // EEP tetap HIGH; output 0 dari PWM
 }
 
 // ---------------------------------------------------------------------------
-// Set satu motor, persen -100..+100 (dibatasi MOTOR_MAX_DUTY_PCT).
+// Set satu motor, persen -100..+100 (dibatasi motorsMaxDutyPct).
 // Return: persen yang benar-benar diterapkan (0 bila belum armed / tidak valid).
 // Catatan: pada slow decay, duty 0 = rem; pada fast decay, duty 0 = coast.
 // ---------------------------------------------------------------------------
 inline float motorsSet(MotorSide side, float pct) {
   if (motorTimer == nullptr || !motorsArmed) return 0.0f;
   if (!isfinite(pct)) pct = 0.0f;
-  if (pct >  MOTOR_MAX_DUTY_PCT) pct =  MOTOR_MAX_DUTY_PCT;
-  if (pct < -MOTOR_MAX_DUTY_PCT) pct = -MOTOR_MAX_DUTY_PCT;
+  if (pct >  motorsMaxDutyPct) pct =  motorsMaxDutyPct;
+  if (pct < -motorsMaxDutyPct) pct = -motorsMaxDutyPct;
 
   const bool invert = (side == MOTOR_LEFT) ? (MOTOR_L_INVERT != 0) : (MOTOR_R_INVERT != 0);
   const float eff   = invert ? -pct : pct;

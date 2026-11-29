@@ -2,12 +2,13 @@
 // Communication.h  -  STM32_Balancing
 // TAHAP 7: UART ke ESP32-C3 lewat USART1 (PA9 TX, PA10 RX).
 //   STM32 -> ESP32 : telemetri 10 Hz
-//   ESP32 -> STM32 : HANYA perintah sumber PID dan nilai gain
+//   ESP32 -> STM32 : perintah sumber PID dan gain, serta teks konsol
 // Format pesan: docs/uart_protocol.md
 //
 // KESELAMATAN:
-//  - Tidak ada perintah ARM, DISARM, motor, atau setpoint. Satu-satunya yang bisa
-//    diubah dari luar adalah sumber gain (pot/web) dan Kp/Ki/Kd web.
+//  - Pesan "$C" hanya bisa mengubah sumber gain (pot/web) dan Kp/Ki/Kd web.
+//  - Teks konsol dari terminal web disaring (webCommandAllowed di .ino): tidak bisa
+//    ARM, menggerakkan motor, atau mengubah setpoint.
 //  - Perintah harus lolos checksum, format ketat, dan batas PID_K*_MAX.
 //  - Tidak pernah menunggu: bila buffer kirim tidak cukup, pesan DILEWATI.
 //    (Uart::write() akan memblokir bila buffer penuh, karena itu diperiksa dulu.)
@@ -22,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "config.h"
+#include "Console.h"
 #include "MotorControl.h"
 #include "Sensors.h"
 #include "BalanceControl.h"
@@ -56,6 +58,12 @@ static uint32_t commRxGood   = 0, commRxBad = 0;
 static uint32_t commAckId    = 0;             // nomor perintah terakhir yang diproses
 static uint8_t  commAckCode  = PID_CMD_NONE;  // hasilnya
 static bool     commNewEvent = false;         // untuk dilaporkan ke Serial
+
+// Perintah teks dari Serial Monitor ESP32 (jembatan)
+static bool     commRxText      = false;      // baris yang sedang diterima berawalan '>'
+static char     commCmdLine[32] = "";
+static bool     commCmdReady    = false;
+static bool     commCmdFromWeb  = false;      // baris berawalan '!' (terminal web)
 
 // Float -> bilangan bulat berskala (tanpa printf float). NaN/inf menjadi 0.
 inline long commScale(float v, float scale) {
@@ -128,17 +136,32 @@ inline bool commHandleCommand(char *s) {
   return true;
 }
 
-// Baca byte masuk tanpa menunggu. Data selain "$C...": dibuang (mis. log boot ESP32).
+// Baca byte masuk tanpa menunggu. "$C..." = perintah PID; ">teks" = konsol USB ESP32;
+// "!teks" = terminal web (dibatasi di .ino).
+// Data lain dibuang (mis. log boot ESP32).
 inline void commReceive() {
   uint8_t budget = 64;
-  while (budget-- > 0 && espSerial.available() > 0) {
+  while (!commCmdReady && budget-- > 0 && espSerial.available() > 0) {
     const char c = (char)espSerial.read();
-    if (c == '$') { commRxLen = 0; commRxIn = true; continue; }
+    if (c == '$') { commRxLen = 0; commRxIn = true; commRxText = false; continue; }
+#if UART_CONSOLE_ENABLE
+    if ((c == '>' || c == '!') && !commRxIn) {
+      commRxLen = 0; commRxIn = true; commRxText = true;
+      commCmdFromWeb = (c == '!');
+      continue;
+    }
+#endif
     if (!commRxIn) continue;
     if (c == '\n' || c == '\r') {
       commRx[commRxLen] = '\0';
       commRxIn = false;
-      if (commHandleCommand(commRx)) commRxGood++; else commRxBad++;
+      if (commRxText) {
+        if (commRxLen > 0 && commRxLen < sizeof(commCmdLine)) {
+          strcpy(commCmdLine, commRx);
+          commCmdReady = true;              // diproses .ino pada putaran yang sama
+        }
+      } else if (commHandleCommand(commRx)) commRxGood++;
+      else commRxBad++;
     } else if (commRxLen < sizeof(commRx) - 1) {
       commRx[commRxLen++] = c;
     } else {
@@ -166,6 +189,23 @@ inline uint16_t commFlags() {
   if (vbatLow)                 f |= TLM_FLAG_VBAT_LOW;
   if (pidSource == PID_SRC_WEB) f |= TLM_FLAG_PID_WEB;
   return f;
+}
+
+// Kirim teks konsol ke ESP32, satu potongan per putaran, hanya bila muat.
+//   "#teks\n" = akhir baris, "+teks\n" = baris berlanjut.
+inline void commConsoleDrain() {
+#if UART_CONSOLE_ENABLE
+  char chunk[200];
+  bool lineEnd = false;
+  uint16_t consume = 0;
+  const uint16_t n = con.peekChunk(chunk, sizeof(chunk), lineEnd, consume);
+  if (n == 0 && !lineEnd) return;
+  if (espSerial.availableForWrite() < (int)n + 2) return;
+  espSerial.write((uint8_t)(lineEnd ? '#' : '+'));
+  espSerial.write((const uint8_t *)chunk, (size_t)n);
+  espSerial.write((uint8_t)'\n');
+  con.consumeBytes(consume);
+#endif
 }
 
 // Panggil tiap loop().

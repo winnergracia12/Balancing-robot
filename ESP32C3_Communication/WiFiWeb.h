@@ -4,8 +4,10 @@
 //   GET  "/", "/style.css", "/script.js", "/data"  : tampilan
 //   POST "/pid/source" (web=0|1)                   : pilih sumber gain
 //   POST "/pid/gains"  (kp, ki, kd)                : nilai gain dari web
-// Hanya gain PID yang bisa diubah; tidak ada rute untuk ARM, mematikan motor, atau
-// setpoint. STM32 memeriksa lagi batasnya.
+//   GET  "/term?from=N"                            : teks konsol STM32
+//   POST "/term"       (cmd)                       : perintah konsol / kalibrasi
+// Web tidak bisa ARM, menggerakkan motor, atau mengubah setpoint: STM32 menyaring
+// perintah dari web (webCommandAllowed). Web BISA mematikan motor (X / DISARM).
 // Library: "ESP Async WebServer" dan "Async TCP" (penerbit ESP32Async).
 //
 // Halaman web:
@@ -120,6 +122,29 @@ inline void webSetGains(AsyncWebServerRequest *request) {
   webQueueAndReply(request, 'G', lroundf(kp * 100.0f), lroundf(ki * 100.0f), lroundf(kd * 1000.0f));
 }
 
+// ---------------------------------------------------------------------------
+// Terminal serial
+// ---------------------------------------------------------------------------
+inline void webTermRead(AsyncWebServerRequest *request) {
+  uint32_t from = 0;
+  if (request->hasParam("from")) from = strtoul(request->getParam("from")->value().c_str(), nullptr, 10);
+  char text[1025];
+  const uint32_t next = webLogRead(from, text, sizeof(text));
+  AsyncWebServerResponse *res = request->beginResponse(200, "text/plain; charset=utf-8", text);  // disalin
+  res->addHeader("Cache-Control", "no-store");
+  res->addHeader("X-Next", String(next));
+  request->send(res);
+}
+
+inline void webTermSend(AsyncWebServerRequest *request) {
+  if (!request->hasParam("cmd", true)) { request->send(400, "text/plain", "parameter cmd"); return; }
+  if (!webLinkUp()) { request->send(503, "text/plain", "STM32 tidak terhubung"); return; }
+  const uint8_t r = commQueueConsole(request->getParam("cmd", true)->value().c_str());
+  if (r == 1) request->send(400, "text/plain", "perintah kosong, terlalu panjang, atau ada karakter tidak sah");
+  else if (r == 2) request->send(409, "text/plain", "perintah sebelumnya belum terkirim");
+  else request->send(202, "text/plain", "dikirim");
+}
+
 // Return false bila hotspot gagal dibuat
 inline bool webInit() {
   static_assert(sizeof(WIFI_AP_PASSWORD) == 1 || sizeof(WIFI_AP_PASSWORD) >= 9,
@@ -147,6 +172,8 @@ inline bool webInit() {
   webServer.on("/data", HTTP_GET, [](AsyncWebServerRequest *request) { webSendData(request); });
   webServer.on("/pid/source", HTTP_POST, [](AsyncWebServerRequest *request) { webSetSource(request); });
   webServer.on("/pid/gains", HTTP_POST, [](AsyncWebServerRequest *request) { webSetGains(request); });
+  webServer.on("/term", HTTP_GET,  [](AsyncWebServerRequest *request) { webTermRead(request); });
+  webServer.on("/term", HTTP_POST, [](AsyncWebServerRequest *request) { webTermSend(request); });
   webServer.onNotFound([](AsyncWebServerRequest *request) {
     request->send(404, "text/plain", "tidak ditemukan");
   });

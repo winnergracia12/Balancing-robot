@@ -101,6 +101,60 @@ inline bool balanceUpdate() {
 }
 
 // =============================================================================
+// KALIBRASI TITIK 0: posisi robot saat ini dijadikan pitch = 0. Non-blocking.
+// =============================================================================
+enum ZeroResult : uint8_t { ZERO_NONE = 0, ZERO_OK, ZERO_MOVING, ZERO_TOO_LARGE,
+                            ZERO_NO_DATA, ZERO_ABORTED };
+static bool     zeroActive  = false;
+static uint32_t zeroStartMs = 0;
+static float    zeroSum = 0.0f, zeroMin = 0.0f, zeroMax = 0.0f;
+static uint16_t zeroCount = 0;
+
+inline bool zeroCalStart() {
+  if (motorsArmed || !imuReady || !balFilterReady || imuCalActive) return false;
+  zeroActive  = true;
+  zeroStartMs = millis();
+  zeroCount   = 0;
+  zeroSum     = 0.0f;
+  return true;
+}
+
+// Panggil tiap loop(). Pengukuran baru dihitung setelah tombol dilepas.
+inline ZeroResult zeroCalUpdate(bool newAngle, bool buttonDown) {
+  if (!zeroActive) return ZERO_NONE;
+  if (motorsArmed) { zeroActive = false; return ZERO_ABORTED; }
+  if (buttonDown) {
+    zeroStartMs = millis();
+    zeroCount = 0;
+    zeroSum = 0.0f;
+    return ZERO_NONE;
+  }
+
+  const uint32_t t = (uint32_t)(millis() - zeroStartMs);
+  if (t < (uint32_t)ZERO_CAL_SETTLE_MS) return ZERO_NONE;
+  if (t < (uint32_t)(ZERO_CAL_SETTLE_MS + ZERO_CAL_SAMPLE_MS)) {
+    if (newAngle) {
+      if (zeroCount == 0 || balPitchDeg < zeroMin) zeroMin = balPitchDeg;
+      if (zeroCount == 0 || balPitchDeg > zeroMax) zeroMax = balPitchDeg;
+      zeroSum += balPitchDeg;
+      zeroCount++;
+    }
+    return ZERO_NONE;
+  }
+
+  zeroActive = false;
+  if (zeroCount < ZERO_CAL_MIN_SAMPLES)           return ZERO_NO_DATA;
+  if (zeroMax - zeroMin > ZERO_CAL_MAX_RANGE_DEG) return ZERO_MOVING;
+  const float mean   = zeroSum / (float)zeroCount;
+  const float offset = imuPitchZeroDeg + mean;
+  if (!(fabsf(offset) <= ZERO_CAL_MAX_OFFSET_DEG)) return ZERO_TOO_LARGE;
+
+  imuPitchZeroDeg = offset;
+  balPitchDeg     = balWrapDeg(balPitchDeg - mean);
+  return ZERO_OK;
+}
+
+// =============================================================================
 // PID KESEIMBANGAN  -  TAHAP 5
 //   error  = pitch - setpoint
 //   output = Kp*error + iTerm + Kd*pitchRate        (% duty, positif = maju)
@@ -245,15 +299,15 @@ inline void pidUpdate(bool armed, float dt) {
   } else {
     const float step  = pidKi * pidErrorDeg * dt;
     const float trial = pidPTerm + pidITerm + step + pidDTerm;
-    const bool  pushesSaturation = (trial >  MOTOR_MAX_DUTY_PCT && step > 0.0f) ||
-                                   (trial < -MOTOR_MAX_DUTY_PCT && step < 0.0f);
+    const bool  pushesSaturation = (trial >  motorsMaxDutyPct && step > 0.0f) ||
+                                   (trial < -motorsMaxDutyPct && step < 0.0f);
     if (!pushesSaturation) pidITerm += step;
     pidITerm = constrain(pidITerm, -PID_I_LIMIT_PCT, PID_I_LIMIT_PCT);
   }
 
   float out = (float)PID_OUTPUT_SIGN * (pidPTerm + pidITerm + pidDTerm);
   if (!isfinite(out)) out = 0.0f;
-  out = constrain(out, -MOTOR_MAX_DUTY_PCT, MOTOR_MAX_DUTY_PCT);
+  out = constrain(out, -motorsMaxDutyPct, motorsMaxDutyPct);
 
   if (armed) {
     const uint32_t since = (uint32_t)(millis() - pidStartMs);
@@ -267,7 +321,7 @@ inline void pidUpdate(bool armed, float dt) {
     // Kompensasi deadband: petakan 0..maks menjadi deadband..maks
     if (MOTOR_DEADBAND_PCT > 0.0f && fabsf(out) > 0.5f) {
       const float mag = MOTOR_DEADBAND_PCT +
-                        fabsf(out) * (MOTOR_MAX_DUTY_PCT - MOTOR_DEADBAND_PCT) / MOTOR_MAX_DUTY_PCT;
+                        fabsf(out) * (motorsMaxDutyPct - MOTOR_DEADBAND_PCT) / motorsMaxDutyPct;
       drive = (out > 0.0f) ? mag : -mag;
     }
     motorsSet(MOTOR_LEFT,  drive);    // motorsSet() sendiri menolak bila belum ARM

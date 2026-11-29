@@ -69,8 +69,7 @@ $C,1,id,cmd,a,b,c*CS\n
 | `S` | Pilih sumber gain | 0 = potensiometer, 1 = web | 0 | 0 |
 | `G` | Isi gain web | Kp × 100 | Ki × 100 | Kd × 1000 |
 
-**Tidak ada perintah lain.** ARM, DISARM, kendali motor, dan titik seimbang tidak bisa
-dikirim lewat UART.
+**Tidak ada perintah biner lain.** Perintah teks dibahas di bagian jembatan konsol.
 
 Aturan di STM32:
 
@@ -82,6 +81,25 @@ Aturan di STM32:
 
 Pengiriman ulang: ESP32 mengirim ulang tiap `CMD_RETRY_MS` (200 ms) sampai `ackId` cocok,
 maksimal `CMD_MAX_TRIES` (5) kali. Perintah aman diterima lebih dari sekali.
+
+## Jembatan konsol (teks)
+
+Aktif bila `UART_CONSOLE_ENABLE 1` di STM32.
+
+| Arah | Format | Isi |
+|------|--------|-----|
+| ESP32 → STM32 | `>perintah\n` | Diketik di Serial Monitor ESP32. Aturannya sama dengan USB STM32 |
+| ESP32 → STM32 | `!perintah\n` | Dari terminal web. Hanya perintah dalam daftar izin |
+| STM32 → ESP32 | `#teks\n` | Teks konsol, akhir baris |
+| STM32 → ESP32 | `+teks\n` | Teks konsol, baris masih berlanjut |
+
+Perintah maksimal 31 karakter (27 dari Serial Monitor ESP32 atau web).
+
+Daftar izin web (`webCommandAllowed` di `STM32_Balancing.ino`): `HELP`, `H`, `?`,
+`STATUS`, `SAFE`, `IMU`, `SCAN`, `STREAM`, `CAL`, `STATS`, `REINIT`, `ZERO`, `ENC`,
+`ENCS`, `ENCZERO`, `BAT`, `UART`, `PID`, `PIDS`, `PIDSRC`, `DUTY`, `X`, `DISARM`.
+
+Perintah motor, `ARM`, `SP`, dan `HANG` ditolak bila berasal dari web.
 
 ## Penanganan kesalahan
 

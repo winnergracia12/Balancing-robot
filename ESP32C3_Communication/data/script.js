@@ -1,4 +1,5 @@
-// Dashboard: GET /data untuk tampilan; POST /pid/source dan /pid/gains untuk PID.
+// Dashboard: GET /data untuk tampilan; POST /pid/source dan /pid/gains untuk PID;
+// GET/POST /term untuk terminal serial dan tombol kalibrasi.
 // Bentuk JSON dibuat oleh webSendData() di WiFiWeb.h; tiruannya ada di preview/server.js.
 // Yang ditampilkan sebagai "aktif" selalu nilai yang DILAPORKAN STM32, bukan isian form.
 const POLL_MS = 200;   // selang pembaruan halaman
@@ -137,6 +138,61 @@ el("gainform").addEventListener("submit", event => {
   }
   post("/pid/gains", values);
 });
+
+// ---------------- Terminal serial dan kalibrasi ----------------
+const TERM_KEEP = 8000;   // karakter yang disimpan di layar
+let termNext = 0;
+let termLine = "";        // baris yang belum lengkap (untuk mencari hasil kalibrasi)
+
+function termAppend(text) {
+  const box = el("term");
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 20;
+  box.textContent = (box.textContent + text).slice(-TERM_KEEP);   // textContent: bukan HTML
+  if (atEnd) box.scrollTop = box.scrollHeight;
+
+  const lines = (termLine + text).split("\n");
+  termLine = lines.pop();
+  for (const line of lines)
+    if (line.startsWith("[CAL]") || line.startsWith("[ZERO]")) set("calmsg", line);
+}
+
+async function sendCommand(cmd, msgId) {
+  try {
+    const r = await fetch("/term", { method: "POST", body: new URLSearchParams({ cmd }) });
+    set(msgId, r.ok ? "Dikirim: " + cmd : "Gagal: " + await r.text());
+  } catch (e) {
+    set(msgId, "Gagal: tidak tersambung ke ESP32.");
+  }
+}
+
+el("calgyro").addEventListener("click", () => sendCommand("CAL", "calmsg"));
+el("calzero").addEventListener("click", () => sendCommand("ZERO CAL", "calmsg"));
+el("termform").addEventListener("submit", event => {
+  event.preventDefault();
+  const cmd = el("termcmd").value.trim();
+  if (!cmd) return;
+  el("termcmd").value = "";
+  sendCommand(cmd, "termmsg");
+});
+
+async function pollTerm() {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 1500);
+  try {
+    const r = await fetch("/term?from=" + termNext, { cache: "no-store", signal: ctl.signal });
+    if (r.ok) {
+      const text = await r.text();
+      termNext = Number(r.headers.get("X-Next")) || 0;
+      if (text) termAppend(text);
+    }
+  } catch (e) {
+    // status sambungan sudah ditampilkan oleh poll()
+  } finally {
+    clearTimeout(timer);
+    setTimeout(pollTerm, 300);
+  }
+}
+pollTerm();
 
 async function poll() {
   const ctl = new AbortController();

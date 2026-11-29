@@ -7,23 +7,23 @@ masing-masing sketch; bila berbeda dengan dokumen ini, `config.h` yang berlaku.
 
 | Pin | Fungsi | Tujuan | Periferal |
 |-----|--------|--------|-----------|
-| PA6 | DRV_AIN1 | HW-627 IN1 | TIM3_CH1 |
-| PA7 | DRV_AIN2 | HW-627 IN2 | TIM3_CH2 |
-| PB0 | DRV_BIN1 | HW-627 IN3 | TIM3_CH3 |
-| PB1 | DRV_BIN2 | HW-627 IN4 | TIM3_CH4 |
-| PB12 | DRV_nSLEEP | HW-627 EEP (opsional) | GPIO |
-| PB13 | DRV_nFAULT | HW-627 ULT (opsional) | GPIO |
+| PA6 | DRV_BIN1 (motor kanan) | HW-627 IN1 | TIM3_CH1 |
+| PA7 | DRV_BIN2 (motor kanan) | HW-627 IN2 | TIM3_CH2 |
+| PB0 | DRV_AIN1 (motor kiri) | HW-627 IN3 | TIM3_CH3 |
+| PB1 | DRV_AIN2 (motor kiri) | HW-627 IN4 | TIM3_CH4 |
+| PB12 | DRV_nSLEEP | HW-627 EEP (selalu HIGH) | GPIO |
+| PB13 | DRV_nFAULT | HW-627 ULT (input pull-up) | GPIO |
 | PC13 | LED status | LED onboard (aktif LOW) | GPIO |
-| PA0 | ENC_L_A | Encoder kiri C1 | TIM2_CH1 |
-| PA1 | ENC_L_B | Encoder kiri C2 | TIM2_CH2 |
-| PB6 | ENC_R_A | Encoder kanan C1 | TIM4_CH1 |
-| PB7 | ENC_R_B | Encoder kanan C2 | TIM4_CH2 |
+| PA0 | ENC_R_A | Encoder kanan C1 | TIM2_CH1 |
+| PA1 | ENC_R_B | Encoder kanan C2 | TIM2_CH2 |
+| PB6 | ENC_L_A | Encoder kiri C1 | TIM4_CH1 |
+| PB7 | ENC_L_B | Encoder kiri C2 | TIM4_CH2 |
 | PB8 | IMU_SCL | GY-LSM6DS3 SCL | I2C1 |
 | PB9 | IMU_SDA | GY-LSM6DS3 SDA | I2C1 |
-| PA2 | ADC_KP | Potensiometer Kp | ADC1_IN2 |
+| PA5 | ADC_KP | Potensiometer Kp | ADC1_IN5 |
 | PA3 | ADC_KI | Potensiometer Ki | ADC1_IN3 |
 | PA4 | ADC_KD | Potensiometer Kd | ADC1_IN4 |
-| PA5 | ADC_VBAT | Pembagi tegangan baterai | ADC1_IN5 |
+| PA2 | ADC_VBAT | Pembagi tegangan baterai | ADC1_IN2 |
 | PB10 | BTN_ARM | Tombol ARM ke GND | GPIO |
 | PA9 | UART TX | ESP32-C3 GPIO20 | USART1 |
 | PA10 | UART RX | ESP32-C3 GPIO21 | USART1 |
@@ -39,6 +39,9 @@ Catatan:
 - PA7, PB0, PB1 ditulis dengan akhiran `_ALT1` di kode agar memakai TIM3 (default TIM1).
 - Core STM32duino memakai PB6/PB7 untuk I2C bawaan; firmware mengatur I2C ke PB8/PB9.
 - Tombol ARM jenis *normally open*, antara PB10 dan GND, tanpa resistor eksternal.
+  Tombol yang sama dipakai untuk kalibrasi titik 0 (tahan 3 detik).
+- Pada tombol 4 kaki, pakai dua kaki yang **diagonal**. Dua kaki yang selalu tersambung
+  akan terbaca tertekan terus.
 
 ## 2. Driver motor HW-627 (DRV8833)
 
@@ -46,16 +49,16 @@ Catatan:
 |------------|-----------|
 | IN1, IN2 | PA6, PA7 |
 | IN3, IN4 | PB0, PB1 |
-| OUT1, OUT2 | Motor kiri M1, M2 |
-| OUT3, OUT4 | Motor kanan M1, M2 |
-| VCC | Buck 6 V setelah saklar motor |
+| OUT1, OUT2 | Motor kanan M1, M2 |
+| OUT3, OUT4 | Motor kiri M1, M2 |
+| VCC | Suplai motor 5 V setelah saklar motor |
 | GND | GND bersama |
 | EEP, ULT | PB12, PB13 (lihat di bawah) |
 
-**Sebelum menyambung EEP dan ULT:** beri modul 6 V saja (tanpa STM32 dan motor), lalu
-ukur EEP dan ULT ke GND. Bila mendekati 6 V, jangan sambungkan langsung ke STM32; pakai
-pembagi tegangan atau level shifter. Setelah aman, aktifkan `USE_DRV_SLEEP_PIN` dan
-`USE_DRV_FAULT_PIN` di `config.h`.
+**Sebelum menyambung EEP dan ULT:** beri modul suplai motornya saja (tanpa STM32 dan motor), lalu
+ukur EEP dan ULT ke GND. Bila di atas 3,3 V, jangan sambungkan langsung ke STM32; pakai
+pembagi tegangan atau level shifter. Firmware membuat PB12 (EEP) HIGH sejak boot dan
+membaca PB13 (ULT) sebagai input pull-up (`USE_DRV_SLEEP_PIN`, `USE_DRV_FAULT_PIN`).
 
 Logika input:
 
@@ -76,14 +79,14 @@ Konektor 6 pin: `M1, GND, C1, C2, VCC, M2`.
 
 | Pin motor | Kiri | Kanan |
 |-----------|------|-------|
-| M1, M2 | OUT1, OUT2 | OUT3, OUT4 |
-| C1, C2 | PA0, PA1 | PB6, PB7 |
+| M1, M2 | OUT3, OUT4 | OUT1, OUT2 |
+| C1, C2 | PB6, PB7 | PA0, PA1 |
 | VCC | 3V3 Black Pill | 3V3 Black Pill |
 | GND | GND bersama | GND bersama |
 
-- VCC encoder **jangan** diambil dari 6 V. Pastikan sinyal C1/C2 tidak melebihi 3,3 V.
+- VCC encoder **jangan** diambil dari suplai motor. Pastikan sinyal C1/C2 tidak melebihi 3,3 V.
 - Pin motor dan encoder bersebelahan; periksa polaritas sebelum memberi daya.
-- Ukur arus stall motor sebelum menentukan rating buck 6 V dan fuse.
+- Ukur arus stall motor sebelum menentukan rating buck motor dan fuse.
 
 | Besaran | Nilai |
 |---------|-------|
@@ -99,12 +102,14 @@ sekitar 28 hitungan, ubah `ENC_GEAR_RATIO` menjadi 1.
 
 ```text
 2S1P 18650 (2 × 3000 mAh) → BMS → Fuse → Saklar utama
-   ├─→ Pembagi VBAT → PA5
-   ├─→ Buck 6 V → Saklar motor → HW-627 VCC
-   └─→ Buck 5 V → 5V Black Pill dan 5V ESP32-C3
+   ├─→ Pembagi VBAT → PA2
+   ├─→ Buck 5 V (motor)  → Saklar motor → HW-627 VCC
+   └─→ Buck 5 V (logika) → 5V Black Pill dan 5V ESP32-C3
 ```
 
-- Jangan menyatukan keluaran buck 6 V dan 5 V.
+- Motor N20 berrating 6 V; pada 5 V kecepatan dan torsi maksimumnya sedikit lebih rendah.
+- Disarankan suplai motor terpisah dari suplai logika. Bila sama, pasang kapasitor
+  470–1000 µF di VCC driver agar sentakan motor tidak me-reset mikrokontroler.
 - Jangan menyuplai motor langsung dari baterai 2S.
 - Atur tegangan buck tanpa beban sebelum disambungkan.
 - BMS adalah proteksi baterai, bukan charger.
@@ -122,12 +127,12 @@ mengalir balik ke buck, ke board lain, atau ke port USB komputer.
 ### Pembagi tegangan baterai
 
 ```text
-VBAT ──[100k, 1%]──┬── PA5
+VBAT ──[100k, 1%]──┬── PA2
                    ├──[100 nF]── GND
                    └──[47k, 1%]── GND
 ```
 
-| VBAT | PA5 |
+| VBAT | PA2 |
 |------|-----|
 | 8,40 V | 2,69 V |
 | 7,40 V | 2,37 V |
@@ -154,6 +159,7 @@ VBAT ──[100k, 1%]──┬── PA5
 - Kabel I2C pendek, jauh dari kabel motor. Pasang modul kaku pada sasis.
 - Kerangka robot: X maju, Y kiri, Z atas. Pitch positif = bagian atas condong ke depan.
   Sesuaikan `IMU_ROBOT_*` di `config.h` dengan arah pemasangan.
+- Pemasangan pada robot ini: maju = −Y sensor, kiri = +X sensor, atas = +Z sensor.
 
 ## 6. ESP32-C3 SuperMini Plus (V2) dan ST7789 240×240
 
@@ -163,8 +169,8 @@ VBAT ──[100k, 1%]──┬── PA5
 | 21 | UART TX → STM32 PA10 |
 | 4 | ST7789 SCL (SCK) |
 | 6 | ST7789 SDA (MOSI) |
-| 10 | ST7789 RES |
-| 3 | ST7789 DC |
+| 3 | ST7789 RES |
+| 10 | ST7789 DC |
 | 1 | ST7789 BLK |
 
 Display: VCC ke 3V3, GND ke GND. Modul tanpa pin CS, memakai SPI mode 3.
@@ -175,7 +181,7 @@ Display: VCC ke 3V3, GND ke GND. Modul tanpa pin CS, memakai SPI mode 3.
 - Bila gagal masuk mode download: tahan BOOT lalu tekan RESET.
 
 UART 115200 8N1, kedua arah (kabel TX dan RX diperlukan): telemetri STM32 → ESP32 dan
-perintah gain PID ESP32 → STM32. Format: [uart_protocol.md](uart_protocol.md).
+perintah gain PID dan teks konsol ESP32 → STM32. Format: [uart_protocol.md](uart_protocol.md).
 
 ## 7. Upload
 
@@ -189,7 +195,8 @@ perintah gain PID ESP32 → STM32. Format: [uart_protocol.md](uart_protocol.md).
 
 | Perubahan | Alasan |
 |-----------|--------|
-| Motor kiri pindah dari PB4/PB5 ke PA6/PA7 | PB4 ber-pull-up saat reset |
-| PA5 untuk tegangan baterai | Proteksi baterai di STM32 |
+| Motor memakai PA6/PA7 dan PB0/PB1 (bukan PB4/PB5) | PB4 ber-pull-up saat reset |
+| Motor kiri di PB0/PB1, kanan di PA6/PA7 | Roda kiri dan kanan ditukar |
+| PA2 untuk tegangan baterai, PA5 untuk pot Kp | Proteksi baterai di STM32; kedua pin ditukar atas permintaan |
 | UART ESP32-C3 di GPIO20/21 | GPIO4/5 dipakai display |
 | Tombol ARM di PB10 | PA0 dipakai encoder |

@@ -34,7 +34,9 @@
 // Selang pembaruan halaman web ada di data/script.js (POLL_MS, bawaan 200 ms).
 // Setelah mengubah file di data/, jalankan: node preview/gen-gzip.js
 
-#define DEBUG_PRINT_PERIOD_MS 1000        // ringkasan di Serial Monitor (USB)
+// Ringkasan [UART] berkala di Serial Monitor. 0 = mati, agar jembatan serial ke STM32
+// mudah dibaca (ketik "ESP" untuk status sekali).
+#define DEBUG_PRINT_PERIOD_MS 0
 
 // -----------------------------------------------------------------------------
 // Display ST7789 240x240 TANPA pin CS (SPI hardware, mode 3)
@@ -42,10 +44,10 @@
 #define TFT_ENABLE          1
 #define PIN_TFT_SCK         4        // label modul sering "SCL"
 #define PIN_TFT_MOSI        6        // label modul sering "SDA"
-#define PIN_TFT_DC          3
-#define PIN_TFT_RST         10       // "RES"
+#define PIN_TFT_DC          10
+#define PIN_TFT_RST         3        // "RES"
 #define PIN_TFT_BLK         1        // backlight
-#define TFT_SPI_HZ          40000000 // turunkan ke 20000000 bila gambar rusak
+#define TFT_SPI_HZ          20000000 // bisa dinaikkan ke 40000000 setelah layar terbukti jalan
 #define TFT_ROTATION        0        // 0..3, sesuai arah pemasangan   TODO: VERIFIKASI
 #define TFT_BRIGHTNESS      255      // 0..255 (anggapan: BLK aktif HIGH)   TODO: VERIFIKASI
 #define TFT_REFRESH_MS      200      // selang pembaruan layar

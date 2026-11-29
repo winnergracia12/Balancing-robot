@@ -16,6 +16,7 @@
 //   | alasan trip / info hotspot   |
 //   +------------------------------+
 //
+// Tanpa data STM32 layar tetap tampil: "NO LINK" dan semua angka 0 (redup).
 // Agar tidak berkedip, hanya teks yang BERUBAH yang digambar ulang.
 // Library: Adafruit ST7735 and ST7789 + Adafruit GFX.
 // =============================================================================
@@ -114,7 +115,7 @@ inline void displayInit() {
 #if TFT_ENABLE
   pinMode(PIN_TFT_BLK, OUTPUT);
   SPI.begin(PIN_TFT_SCK, -1, PIN_TFT_MOSI, -1);   // lebih dulu agar pin tidak memakai default
-  tft.init(240, 240, SPI_MODE3);                  // modul tanpa CS: mode 3   TODO: VERIFIKASI
+  tft.init(240, 240, SPI_MODE3);                  // modul ST7789 tanpa CS: mode 3
   tft.setSPISpeed(TFT_SPI_HZ);
   tft.setRotation(TFT_ROTATION);
   tft.setTextWrap(false);
@@ -153,7 +154,9 @@ inline void displayUpdate() {
   const bool have = commSnapshot(t, age);
   const bool link = have && age <= LINK_TIMEOUT_MS;
 
-  // Tanpa sambungan: angka lama ditampilkan redup agar tidak dikira data baru
+  // Tanpa data dari STM32 (belum pernah ada, atau sambungan putus): semua angka 0,
+  // redup, dengan tanda "NO LINK" agar tidak dikira data asli.
+  if (!link) t = Telemetry{};
   const uint16_t val = link ? COL_TEXT : COL_DIM;
   char s[48];
 
@@ -167,9 +170,9 @@ inline void displayUpdate() {
   else if (t.flags & 4)   displayPut(fPidOut, "PID:ON",  COL_OK);
   else                    displayPut(fPidOut, "PID:OFF", COL_WARN);
 
-  // Baterai
-  const int pct = (have && t.vbatMv >= BATTERY_MIN_VALID_MV) ? batteryPercent(t.vbatMv) : -1;
-  const bool vbatLowFlag = have && (t.flags & 64);
+  // Baterai: -1 = tersambung tetapi tegangan tidak terbaca (ditampilkan "--")
+  const int pct = !link ? 0 : (t.vbatMv >= BATTERY_MIN_VALID_MV) ? batteryPercent(t.vbatMv) : -1;
+  const bool vbatLowFlag = (t.flags & 64) != 0;
   uint16_t batCol = (pct < 0) ? COL_DIM : (pct > 40) ? COL_OK : (pct > 20) ? COL_WARN : COL_BAD;
   if (vbatLowFlag) batCol = COL_BAD;
   if (!link) batCol = COL_DIM;
@@ -183,20 +186,10 @@ inline void displayUpdate() {
   else                  snprintf(s, sizeof(s), "%.2fV", t.vbatMv / 1000.0f);
   displayPut(fVolt, s, vbatLowFlag ? COL_BAD : val);
 
-  if (!have) {
-    displayPut(fKp, "   --", val); displayPut(fKi, "   --", val); displayPut(fKd, "   --", val);
-    displayPut(fP,  "   --", val); displayPut(fI,  "   --", val); displayPut(fD,  "   --", val);
-    displayPut(fRpmL, "    --", val);
-    displayPut(fRpmR, "    --", val);
-    displayPut(fPitch, "Menunggu STM32...", COL_WARN);
-    snprintf(s, sizeof(s), "WiFi %s  192.168.4.1", WIFI_AP_SSID);
-    displayPut(fInfo, s, COL_DIM);
-    return;
-  }
-
   // PID: sumber gain, gain, dan sumbangan suku
-  if (t.flags & TLM_BIT_PID_WEB) displayPut(fSrc, "WEB", link ? COL_WARN : COL_DIM);
-  else                           displayPut(fSrc, "POT", link ? COL_OK : COL_DIM);
+  if (!link)                          displayPut(fSrc, "---", COL_DIM);
+  else if (t.flags & TLM_BIT_PID_WEB) displayPut(fSrc, "WEB", COL_WARN);
+  else                                displayPut(fSrc, "POT", COL_OK);
   snprintf(s, sizeof(s), "%5.2f", t.kp); displayPut(fKp, s, val);
   snprintf(s, sizeof(s), "%5.2f", t.ki); displayPut(fKi, s, val);
   snprintf(s, sizeof(s), "%5.3f", t.kd); displayPut(fKd, s, val);
@@ -205,7 +198,7 @@ inline void displayUpdate() {
   displayPutTerm(fD, t.dTerm, val);
 
   // RPM roda
-  if (t.flags & 16) {
+  if (!link || (t.flags & 16)) {
     snprintf(s, sizeof(s), "%6.1f", t.rpmL); displayPut(fRpmL, s, val);
     snprintf(s, sizeof(s), "%6.1f", t.rpmR); displayPut(fRpmR, s, val);
   } else {
@@ -214,12 +207,12 @@ inline void displayUpdate() {
   }
 
   // Sudut
-  if (t.flags & 2) snprintf(s, sizeof(s), "Sudut %6.1f deg", t.pitchDeg);
+  if (!link || (t.flags & 2)) snprintf(s, sizeof(s), "Sudut %6.1f deg", t.pitchDeg);
   else             snprintf(s, sizeof(s), "Sudut   --");
   displayPut(fPitch, s, val);
 
   // Baris info: hal terpenting lebih dulu
-  if (!link)                      displayPut(fInfo, "STM32 tidak terhubung", COL_BAD);
+  if (!link)                      displayPut(fInfo, "Tanpa data STM32, web: 192.168.4.1", COL_BAD);
   else if (!(t.flags & 1))        displayPut(fInfo, "IMU BERMASALAH", COL_BAD);
   else if (t.state != 1 && t.reason >= 1 && t.reason <= 6)
                                   displayPut(fInfo, REASONS[t.reason], t.state == 2 ? COL_BAD : COL_DIM);

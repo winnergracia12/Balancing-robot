@@ -1,6 +1,6 @@
 // =============================================================================
 // Storage.h  -  STM32_Balancing
-// Menyimpan titik seimbang (perintah SP) di flash agar tidak hilang saat reset.
+// Menyimpan titik seimbang (SP) dan koreksi titik 0 di flash agar tidak hilang saat reset.
 //
 // STM32F411 tidak punya EEPROM. Library <EEPROM.h> bawaan core meniru EEPROM pada
 // SEKTOR FLASH TERAKHIR (sektor 7, 128 KB). Setiap penyimpanan MENGHAPUS sektor itu:
@@ -23,24 +23,27 @@
 #include "MotorControl.h"
 #include "BalanceControl.h"
 
-static const uint32_t STORE_MAGIC = 0x42414C31;   // "BAL1"; ganti bila format berubah
+static const uint32_t STORE_MAGIC = 0x42414C32;   // "BAL2"; ganti bila format berubah
 
 struct StoredData {
   uint32_t magic;
   float    setpointDeg;
+  float    pitchZeroDeg;
   uint32_t check;
 };
 
 enum StoreResult : uint8_t { STORE_IDLE = 0, STORE_SAVED, STORE_FAILED };
 
 static bool  storeHasData  = false;    // ada data valid di flash
-static float storeSavedSp  = 0.0f;     // nilai yang ada di flash
+static float storeSavedSp   = 0.0f;    // nilai yang ada di flash
+static float storeSavedZero = 0.0f;
 static bool  storePending  = false;    // menunggu saat aman untuk menyimpan
 
 inline uint32_t storeChecksum(const StoredData &d) {
-  uint32_t bits = 0;
-  memcpy(&bits, &d.setpointDeg, sizeof(bits));
-  return d.magic ^ bits ^ 0xA5A5A5A5u;
+  uint32_t sp = 0, zero = 0;
+  memcpy(&sp,   &d.setpointDeg,  sizeof(sp));
+  memcpy(&zero, &d.pitchZeroDeg, sizeof(zero));
+  return d.magic ^ sp ^ (zero * 31u) ^ 0xA5A5A5A5u;
 }
 
 // Baca dari flash; true bila tanda pengenal, checksum dan rentang nilai benar
@@ -51,7 +54,8 @@ inline bool storeRead(StoredData &d) {
   for (uint32_t i = 0; i < sizeof(raw); i++) raw[i] = eeprom_buffered_read_byte(i);
   memcpy(&d, raw, sizeof(d));
   return d.magic == STORE_MAGIC && d.check == storeChecksum(d) &&
-         isfinite(d.setpointDeg) && fabsf(d.setpointDeg) <= PID_SETPOINT_LIMIT_DEG;
+         isfinite(d.setpointDeg) && fabsf(d.setpointDeg) <= PID_SETPOINT_LIMIT_DEG &&
+         isfinite(d.pitchZeroDeg) && fabsf(d.pitchZeroDeg) <= ZERO_CAL_MAX_OFFSET_DEG;
 #else
   (void)d;
   return false;
@@ -64,8 +68,10 @@ inline void storeLoad() {
   storeHasData = storeRead(d);
   storePending = false;
   if (storeHasData) {
-    storeSavedSp   = d.setpointDeg;
-    pidSetpointDeg = d.setpointDeg;
+    storeSavedSp    = d.setpointDeg;
+    storeSavedZero  = d.pitchZeroDeg;
+    pidSetpointDeg  = d.setpointDeg;
+    imuPitchZeroDeg = d.pitchZeroDeg;
   }
 }
 
@@ -80,9 +86,10 @@ inline StoreResult storeService() {
 #if SP_SAVE_ENABLE
   if (!storePending || motorsArmed) return STORE_IDLE;
   storePending = false;
-  if (storeHasData && storeSavedSp == pidSetpointDeg) return STORE_IDLE;   // tidak berubah
+  if (storeHasData && storeSavedSp == pidSetpointDeg &&
+      storeSavedZero == imuPitchZeroDeg) return STORE_IDLE;               // tidak berubah
 
-  StoredData d = {STORE_MAGIC, pidSetpointDeg, 0};
+  StoredData d = {STORE_MAGIC, pidSetpointDeg, imuPitchZeroDeg, 0};
   d.check = storeChecksum(d);
   uint8_t raw[sizeof(StoredData)];
   memcpy(raw, &d, sizeof(d));
@@ -96,8 +103,10 @@ inline StoreResult storeService() {
   StoredData r = {};                          // verifikasi dengan membaca ulang
   storeHasData = storeRead(r);
   if (!storeHasData) return STORE_FAILED;
-  storeSavedSp = r.setpointDeg;
-  return (r.setpointDeg == d.setpointDeg) ? STORE_SAVED : STORE_FAILED;
+  storeSavedSp   = r.setpointDeg;
+  storeSavedZero = r.pitchZeroDeg;
+  return (r.setpointDeg == d.setpointDeg && r.pitchZeroDeg == d.pitchZeroDeg) ? STORE_SAVED
+                                                                             : STORE_FAILED;
 #else
   return STORE_IDLE;
 #endif

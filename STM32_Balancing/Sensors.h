@@ -2,17 +2,18 @@
 // Sensors.h  -  STM32_Balancing
 // Antarmuka sensor.
 //  - TAHAP 3: IMU GY-LSM6DS3 lewat I2C1 (PB8 SCL, PB9 SDA).
-//  - TAHAP 2: Hall encoder lewat TIM2 (kiri) dan TIM4 (kanan), mode encoder hardware
+//  - TAHAP 2: Hall encoder lewat TIM4 (kiri) dan TIM2 (kanan), mode encoder hardware
 //    (bagian paling bawah file ini).
 //
 // Aturan file (header-only, tanpa .cpp):
 //  - Hanya di-include SEKALI dari STM32_Balancing.ino; fungsi "inline",
 //    variabel "static".
-//  - Library yang dipakai: <Wire.h> (bagian dari core STM32duino) karena IMU
-//    berada di I2C. Tidak memakai library IMU pihak ketiga: register dibaca langsung.
+//  - Library: "SparkFun LSM6DS3 Breakout" (diuji kompilasi dengan 1.0.3) dan <Wire.h>.
+//    Data dibaca lewat readRegisterRegion(), BUKAN readFloatAccelX() dkk., karena
+//    fungsi itu tidak melaporkan kegagalan I2C ke pemanggil.
 //
 // Ringkasan perilaku:
-//  - imuInit()   : cari chip (0x6A / 0x6B), cek WHO_AM_I, reset, konfigurasi, verifikasi.
+//  - imuInit()   : cek chip di IMU_I2C_ADDR, cek WHO_AM_I, reset, konfigurasi, verifikasi.
 //  - imuUpdate() : dipanggil tiap loop; membaca BILA waktunya (periode tetap dengan
 //                  micros(), dt dihitung dari waktu nyata). Tanpa delay().
 //  - Validasi    : kegagalan I2C, data macet (identik berturut-turut), saturasi.
@@ -28,6 +29,7 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <SparkFunLSM6DS3.h>
 #include <string.h>
 #include "config.h"
 #include "Watchdog.h"       // imuInit() lama (REINIT): watchdog perlu diberi makan
@@ -99,13 +101,19 @@ static const uint8_t LSM_WHOAMI_LSM6DS3TR_C = 0x6A;
   #error "IMU_GYRO_FS_DPS harus 245, 500, 1000 atau 2000"
 #endif
 
+#if IMU_I2C_ADDR != 0x6A && IMU_I2C_ADDR != 0x6B
+  #error "IMU_I2C_ADDR harus 0x6A atau 0x6B (library SparkFun butuh alamat tetap)"
+#endif
+
+static LSM6DS3 lsm(I2C_MODE, IMU_I2C_ADDR);
+
 // ---------------------------------------------------------------------------
 // Tipe dan status
 // ---------------------------------------------------------------------------
 enum ImuInitStatus : uint8_t {
   IMU_INIT_NOT_RUN = 0,
   IMU_INIT_OK,
-  IMU_INIT_NO_DEVICE,    // tidak ada respons di 0x6A/0x6B (kabel, daya, CS, pull-up)
+  IMU_INIT_NO_DEVICE,    // tidak ada respons di IMU_I2C_ADDR (kabel, daya, CS, pull-up)
   IMU_INIT_BAD_ID,       // ada respons, tetapi WHO_AM_I tidak dikenal
   IMU_INIT_CFG_FAIL,     // konfigurasi gagal ditulis / readback tidak cocok
   IMU_INIT_BAD_MAPPING   // IMU_ROBOT_*_SRC/SIGN tidak valid
@@ -131,6 +139,7 @@ struct ImuSample {
 };
 
 static ImuSample     imu;
+static float         imuPitchZeroDeg = 0.0f;   // koreksi titik 0 (dikurangkan dari sudut accel)
 static ImuInitStatus imuInitStatus = IMU_INIT_NOT_RUN;
 static uint8_t       imuAddr       = 0;
 static uint8_t       imuWhoAmI     = 0;
@@ -166,26 +175,10 @@ static uint8_t  imuCalFail     = 0;   // 1 = maks-min, 2 = sudut berubah, 3 = ra
 // I2C tingkat rendah
 // ---------------------------------------------------------------------------
 inline void imuWireBegin() {
-  Wire.setSCL(PIN_IMU_SCL);     // default core PB6/PB7 bentrok dengan encoder kanan
+  Wire.setSCL(PIN_IMU_SCL);     // default core PB6/PB7 bentrok dengan encoder kiri
   Wire.setSDA(PIN_IMU_SDA);
   Wire.begin();
   Wire.setClock(IMU_I2C_CLOCK_HZ);
-}
-
-inline bool imuWriteRegAt(uint8_t addr, uint8_t reg, uint8_t val) {
-  Wire.beginTransmission(addr);
-  Wire.write(reg);
-  Wire.write(val);
-  return Wire.endTransmission() == 0;
-}
-
-inline bool imuReadRegsAt(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t len) {
-  Wire.beginTransmission(addr);
-  Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) return false;     // repeated start
-  if (Wire.requestFrom(addr, (uint8_t)len) != len) return false;
-  for (uint8_t i = 0; i < len; i++) buf[i] = (uint8_t)Wire.read();
-  return true;
 }
 
 // Bus tersangkut (SDA ditahan LOW oleh slave): 9 pulsa SCL + kondisi STOP, lalu mulai ulang.
@@ -261,22 +254,14 @@ inline bool imuInit() {
   wdgKick();
   imuWireBegin();
 
-  // 1) Cari chip
-  uint8_t cands[2];
-  uint8_t n = 0;
-  if (IMU_I2C_ADDR != 0) cands[n++] = (uint8_t)IMU_I2C_ADDR;
-  else { cands[n++] = 0x6A; cands[n++] = 0x6B; }
-
-  bool found = false;
-  for (uint8_t i = 0; i < n && !found; i++) {
-    uint8_t who = 0;
-    if (imuReadRegsAt(cands[i], LSM_REG_WHO_AM_I, &who, 1)) {
-      imuAddr = cands[i];
-      imuWhoAmI = who;
-      found = true;
-    }
+  // 1) Cek chip menjawab
+  uint8_t who = 0;
+  if (lsm.readRegister(&who, LSM_REG_WHO_AM_I) != IMU_SUCCESS) {
+    imuInitStatus = IMU_INIT_NO_DEVICE;
+    return false;
   }
-  if (!found) { imuInitStatus = IMU_INIT_NO_DEVICE; return false; }
+  imuAddr = IMU_I2C_ADDR;
+  imuWhoAmI = who;
 
   // 2) Cek identitas
   if (imuWhoAmI != LSM_WHOAMI_LSM6DS3 && imuWhoAmI != LSM_WHOAMI_LSM6DS3TR_C) {
@@ -285,26 +270,35 @@ inline bool imuInit() {
   }
 
   // 3) Reset perangkat lunak, tunggu bit SW_RESET kembali 0 (maks ~50 ms)
-  if (!imuWriteRegAt(imuAddr, LSM_REG_CTRL3_C, LSM_CTRL3_SW_RESET)) { imuInitStatus = IMU_INIT_CFG_FAIL; return false; }
+  if (lsm.writeRegister(LSM_REG_CTRL3_C, LSM_CTRL3_SW_RESET) != IMU_SUCCESS) { imuInitStatus = IMU_INIT_CFG_FAIL; return false; }
   const uint32_t t0 = millis();
   uint8_t c3 = LSM_CTRL3_SW_RESET;
   while ((uint32_t)(millis() - t0) < 50) {
     delay(1);
-    if (imuReadRegsAt(imuAddr, LSM_REG_CTRL3_C, &c3, 1) && (c3 & LSM_CTRL3_SW_RESET) == 0) break;
+    if (lsm.readRegister(&c3, LSM_REG_CTRL3_C) == IMU_SUCCESS && (c3 & LSM_CTRL3_SW_RESET) == 0) break;
   }
   if (c3 & LSM_CTRL3_SW_RESET) { imuInitStatus = IMU_INIT_CFG_FAIL; return false; }
 
-  // 4) Konfigurasi + verifikasi readback
+  // 4) Konfigurasi lewat library, lalu verifikasi readback
+  lsm.settings.accelRange      = IMU_ACCEL_FS_G;
+  lsm.settings.accelSampleRate = IMU_ODR_HZ;
+  lsm.settings.accelBandWidth  = 400;     // bit BW = 00
+  lsm.settings.accelODROff     = 0;       // bandwidth mengikuti ODR
+  lsm.settings.gyroRange       = IMU_GYRO_FS_DPS;
+  lsm.settings.gyroSampleRate  = IMU_ODR_HZ;
+  // Hasil begin() diabaikan: ia menolak WHO_AM_I 0x6A (sudah dicek di atas) dan tidak
+  // memeriksa penulisan register (diperiksa lewat readback di bawah).
+  lsm.begin();
+  Wire.setClock(IMU_I2C_CLOCK_HZ);        // begin() memanggil Wire.begin() lagi
+
   const uint8_t ctrl3 = LSM_CTRL3_BDU | LSM_CTRL3_IF_INC;
   const uint8_t ctrl1 = (uint8_t)((IMU_ODR_BITS << 4) | (IMU_ACCEL_FS_BITS << 2));
   const uint8_t ctrl2 = (uint8_t)((IMU_ODR_BITS << 4) | (IMU_GYRO_FS_BITS << 2));
   uint8_t r3 = 0, r1 = 0, r2 = 0;
-  const bool okW = imuWriteRegAt(imuAddr, LSM_REG_CTRL3_C,  ctrl3) &&
-                   imuWriteRegAt(imuAddr, LSM_REG_CTRL1_XL, ctrl1) &&
-                   imuWriteRegAt(imuAddr, LSM_REG_CTRL2_G,  ctrl2);
-  const bool okR = imuReadRegsAt(imuAddr, LSM_REG_CTRL3_C,  &r3, 1) &&
-                   imuReadRegsAt(imuAddr, LSM_REG_CTRL1_XL, &r1, 1) &&
-                   imuReadRegsAt(imuAddr, LSM_REG_CTRL2_G,  &r2, 1);
+  const bool okW = lsm.writeRegister(LSM_REG_CTRL3_C, ctrl3) == IMU_SUCCESS;
+  const bool okR = lsm.readRegister(&r3, LSM_REG_CTRL3_C)  == IMU_SUCCESS &&
+                   lsm.readRegister(&r1, LSM_REG_CTRL1_XL) == IMU_SUCCESS &&
+                   lsm.readRegister(&r2, LSM_REG_CTRL2_G)  == IMU_SUCCESS;
   if (!okW || !okR || r3 != ctrl3 || r1 != ctrl1 || r2 != ctrl2) {
     imuInitStatus = IMU_INIT_CFG_FAIL;
     return false;
@@ -409,9 +403,13 @@ inline bool imuUpdate() {
     imuNextUs += (uint32_t)IMU_READ_PERIOD_US;
   }
 
-  uint8_t b[14];
+  uint8_t b[14] = {0};
   const uint32_t t0 = micros();
-  const bool ok = imuReadRegsAt(imuAddr, LSM_REG_OUT_TEMP, b, 14);
+  bool ok = lsm.readRegisterRegion(b, LSM_REG_OUT_TEMP, 14) == IMU_SUCCESS;
+  // Library melapor sukses walau data tidak sampai: buffer tetap nol = gagal baca
+  uint8_t any = 0;
+  for (uint8_t i = 0; i < 14; i++) any |= b[i];
+  if (any == 0) ok = false;
   const uint32_t readUs = (uint32_t)(micros() - t0);
   if (readUs > imuReadMaxUs) imuReadMaxUs = readUs;
 
@@ -469,7 +467,10 @@ inline bool imuUpdate() {
   // Kerangka robot + sudut kasar dari accel (diagnostik)
   imuMapToRobot(imu.gyroDps, imu.gyroRobot);
   imuMapToRobot(imu.accG,    imu.accRobot);
-  imu.pitchAccDeg  = atan2f(-imu.accRobot[0], imu.accRobot[2]) * RAD_TO_DEG;
+  float pitchAcc = atan2f(-imu.accRobot[0], imu.accRobot[2]) * RAD_TO_DEG - imuPitchZeroDeg;
+  if (pitchAcc >  180.0f) pitchAcc -= 360.0f;
+  if (pitchAcc < -180.0f) pitchAcc += 360.0f;
+  imu.pitchAccDeg  = pitchAcc;
   imu.pitchRateDps = imu.gyroRobot[1];
 
   // Hanya sampel layak: data macet (identik) akan terlihat "diam" dan lolos kalibrasi
@@ -484,7 +485,7 @@ inline float imuAccelMagnitudeG() {
 // =============================================================================
 // ENCODER  -  TAHAP 2
 // Hall encoder quadrature dibaca oleh mode encoder HARDWARE timer (tanpa interupsi,
-// tanpa beban CPU): kiri = TIM2, kanan = TIM4, hitung x4 (kedua kanal, kedua tepi).
+// tanpa beban CPU): kiri = TIM4, kanan = TIM2, hitung x4 (kedua kanal, kedua tepi).
 // Counter timer 16-bit dijaga tetap kecil dengan membaca tiap loop() lalu
 // diakumulasi ke int32. Selisih int16 aman terhadap wrap selama < 32768 hitungan
 // antar pembacaan (pada 300 rpm hanya ~7000 hitungan/detik).
@@ -560,8 +561,8 @@ inline bool encInit() {
   encSpeedMmS[0] = encSpeedMmS[1] = 0.0f;
   encWindowStartCount[0] = encWindowStartCount[1] = 0;
 
-  if (!encInitOne(ENC_LEFT,  TIM2, GPIO_AF1_TIM2, PIN_ENC_L_A, PIN_ENC_L_B)) return false;
-  if (!encInitOne(ENC_RIGHT, TIM4, GPIO_AF2_TIM4, PIN_ENC_R_A, PIN_ENC_R_B)) return false;
+  if (!encInitOne(ENC_LEFT,  TIM4, GPIO_AF2_TIM4, PIN_ENC_L_A, PIN_ENC_L_B)) return false;
+  if (!encInitOne(ENC_RIGHT, TIM2, GPIO_AF1_TIM2, PIN_ENC_R_A, PIN_ENC_R_B)) return false;
 
   encWindowStartUs = micros();
   encReady = true;
@@ -612,7 +613,7 @@ inline float encWheelTurns(EncSide s) {
 
 // =============================================================================
 // BATERAI (VBAT)  -  TAHAP 6
-// Pembagi tegangan ke PA5. Dibaca periodik, di-low-pass, lalu dibandingkan dengan
+// Pembagi tegangan ke PIN_ADC_VBAT (PA2). Dibaca periodik, di-low-pass, lalu dibandingkan dengan
 // VBAT_WARN_V / VBAT_CUTOFF_V. Nilai 0.0 pada ambang = fungsi itu nonaktif.
 //   vbatLow : di bawah cutoff terus-menerus selama VBAT_CUTOFF_DELAY_MS; baru
 //             hilang bila tegangan >= cutoff + VBAT_HYST_V.

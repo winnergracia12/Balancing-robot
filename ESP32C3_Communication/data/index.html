@@ -49,6 +49,26 @@
   </section>
 
   <section class="card">
+    <h2>KALIBRASI</h2>
+    <div class="grid two">
+      <button type="button" id="calgyro">Kalibrasi gyro</button>
+      <button type="button" id="calzero">Kalibrasi titik 0</button>
+    </div>
+    <div class="k">Gyro: robot harus diam. Titik 0: tahan robot di posisi seimbang. Tidak bisa saat ARMED.</div>
+    <div class="k" id="calmsg" role="status"></div>
+  </section>
+
+  <section class="card">
+    <h2>TERMINAL SERIAL STM32</h2>
+    <pre id="term"></pre>
+    <form id="termform">
+      <input id="termcmd" maxlength="27" autocomplete="off" autocapitalize="characters" placeholder="HELP, SAFE, IMU, CAL ...">
+      <button type="submit">Kirim</button>
+    </form>
+    <div class="k" id="termmsg" role="status">Perintah motor dan ARM tidak bisa dikirim dari web.</div>
+  </section>
+
+  <section class="card">
     <h2>MOTOR</h2>
     <div class="grid two">
       <div><div class="k">Kiri: perintah (%)</div><div class="v" id="mL">--</div></div>

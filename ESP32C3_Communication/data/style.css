@@ -48,5 +48,10 @@ form.spaced { margin-top: 10px; }
 form[hidden] { display: none; }
 #cmdmsg, #potinfo { margin-top: 6px; min-height: 1.2em; }
 
+#term { height: 240px; overflow: auto; margin: 0 0 8px; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#termform { display: flex; gap: 8px; }
+#termform input { flex: 1; margin: 0; }
+#calmsg, #termmsg { margin-top: 6px; min-height: 1.2em; }
+
 .stale .card { opacity: .45; }
 footer { color: var(--dim); font-size: 12px; text-align: center; }

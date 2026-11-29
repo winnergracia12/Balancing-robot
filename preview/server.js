@@ -41,6 +41,9 @@ let webMode = false;
 let webGains = { ...POT };
 let cmd = 0;   // sama dengan CmdState: 2 diterima, 3 di luar batas, 4 bukan mode web
 
+// Tiruan teks konsol STM32 untuk terminal web
+let termLog = '=== preview: teks tiruan ===\n';
+
 // Bentuk harus sama dengan JSON dari webSendData() di WiFiWeb.h.
 // flags: 1 IMU ok, 2 filter, 4 PID aktif, 8 kalibrasi, 16 encoder, 32 cutoff diisi, 64 baterai rendah
 function mockData() {
@@ -95,7 +98,26 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'POST' && url.pathname === '/term') {
+    let body = '';
+    req.on('data', chunk => { if (body.length < 1000) body += chunk; });
+    req.on('end', () => {
+      const text = new URLSearchParams(body).get('cmd') || '';
+      termLog += '> ' + text + '\n(preview: tidak ada STM32)\n';
+      res.writeHead(202, { 'Content-Type': 'text/plain' });
+      res.end('dikirim');
+    });
+    return;
+  }
+
   if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
+
+  if (url.pathname === '/term') {
+    const from = Number(url.searchParams.get('from')) || 0;
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Next': String(termLog.length) });
+    res.end(termLog.slice(from <= termLog.length ? from : 0));
+    return;
+  }
 
   if (url.pathname === '/data') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

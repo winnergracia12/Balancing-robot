@@ -1,9 +1,9 @@
 // =============================================================================
 // ESP32C3_Communication.ino  -  ESP32-C3 SuperMini Plus (V2)
-// TAHAP 7: UART dengan STM32 (telemetri masuk; keluar hanya perintah PID).
+// TAHAP 7: UART dengan STM32 (telemetri, perintah PID, konsol).
 // TAHAP 8: display ST7789 240x240 tanpa CS (Display.h).
-// TAHAP 9: hotspot + web dashboard. Yang bisa diubah dari web hanya sumber gain PID
-//          (potensiometer/web) dan nilai Kp/Ki/Kd. Tidak bisa ARM atau mematikan motor.
+// TAHAP 9: hotspot + web dashboard: gain PID, kalibrasi, dan terminal serial STM32.
+//          Web tidak bisa ARM atau menggerakkan motor (bisa mematikan lewat X/DISARM).
 //
 // Arduino IDE:
 //   Board             : ESP32C3 Dev Module
@@ -36,8 +36,11 @@ static bool webOk = false;
 void setup() {
   commInit();                          // lebih dulu, agar data tidak terlewat
 
+  Serial.setTxBufferSize(2048);        // teks dari STM32 bisa datang beruntun
   Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);            // jangan tertahan bila Serial Monitor tidak dibuka
+  // JANGAN 0: di core 3.3.2 penghitung di HWCDC::write() meluap bila USB tersambung
+  // tetapi tidak dibaca dan buffer penuh, sehingga loop() macet.
+  Serial.setTxTimeoutMs(1);
   delay(500);
 
   Serial.println();
@@ -60,7 +63,7 @@ void loop() {
 
   static uint32_t lastPrintMs = 0;
   const uint32_t now = millis();
-  if ((uint32_t)(now - lastPrintMs) >= (uint32_t)DEBUG_PRINT_PERIOD_MS) {
+  if (DEBUG_PRINT_PERIOD_MS > 0 && (uint32_t)(now - lastPrintMs) >= (uint32_t)DEBUG_PRINT_PERIOD_MS) {
     lastPrintMs = now;
     Telemetry t = {};
     uint32_t age = 0;

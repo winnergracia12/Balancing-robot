@@ -27,30 +27,32 @@
 //
 // PB4/PB5 sengaja TIDAK dipakai: PB4 (NJTRST) ber-pull-up saat reset sehingga
 // motor bisa berputar selama reset / upload.
-#define PIN_DRV_AIN1   PA6        // HW-627 IN1 -> OUT1 (motor KIRI M1)  TIM3_CH1
-#define PIN_DRV_AIN2   PA7_ALT1   // HW-627 IN2 -> OUT2 (motor KIRI M2)  TIM3_CH2
-#define PIN_DRV_BIN1   PB0_ALT1   // HW-627 IN3 -> OUT3 (motor KANAN M1) TIM3_CH3
-#define PIN_DRV_BIN2   PB1_ALT1   // HW-627 IN4 -> OUT4 (motor KANAN M2) TIM3_CH4
+// AIN = motor KIRI, BIN = motor KANAN (kiri/kanan ditukar atas permintaan pengguna).
+#define PIN_DRV_AIN1   PB0_ALT1   // HW-627 IN3 -> OUT3 (motor KIRI M1)  TIM3_CH3
+#define PIN_DRV_AIN2   PB1_ALT1   // HW-627 IN4 -> OUT4 (motor KIRI M2)  TIM3_CH4
+#define PIN_DRV_BIN1   PA6        // HW-627 IN1 -> OUT1 (motor KANAN M1) TIM3_CH1
+#define PIN_DRV_BIN2   PA7_ALT1   // HW-627 IN2 -> OUT2 (motor KANAN M2) TIM3_CH2
 
 // -----------------------------------------------------------------------------
-// 2. PIN DRIVER OPSIONAL: nSLEEP (EEP) dan nFAULT (ULT)  -- DINONAKTIFKAN
+// 2. PIN DRIVER: nSLEEP (EEP) dan nFAULT (ULT)
 // -----------------------------------------------------------------------------
-// Jangan diaktifkan sebelum jumper dan silkscreen HW-627 dikonfirmasi.
-// TODO: VERIFIKASI
-//  - USE_DRV_SLEEP_PIN: bila pad EEP ditarik ke VCC (6 V) oleh jumper, PB12
-//    TIDAK boleh disambung langsung (melebihi batas 3,3 V pin STM32).
-//  - USE_DRV_FAULT_PIN: pad ULT (open-drain, aktif LOW). Bila ditarik ke 6 V
-//    oleh modul, PB13 TIDAK boleh disambung langsung.
-#define USE_DRV_SLEEP_PIN   0
-#define USE_DRV_FAULT_PIN   0
-#define PIN_DRV_NSLEEP      PB12  // LOW = driver tidur (output mati), HIGH = aktif
+// TODO: VERIFIKASI jumper dan silkscreen HW-627
+//  - EEP: PB12 dibuat HIGH terus sejak boot (motor diam karena PWM 0 saat disarm).
+//    Bila pad EEP ditarik ke VCC oleh jumper, PB12 TIDAK boleh disambung langsung.
+//  - ULT: keluaran open-drain driver (LOW = fault). PB13 adalah INPUT pull-up, JANGAN
+//    dijadikan output. Bila pad ditarik ke VCC oleh modul, jangan disambung langsung.
+#define USE_DRV_SLEEP_PIN   1
+#define USE_DRV_FAULT_PIN   1
+#define PIN_DRV_NSLEEP      PB12  // HIGH = driver aktif
 #define PIN_DRV_NFAULT      PB13  // LOW = fault
 
 // -----------------------------------------------------------------------------
 // 3. PARAMETER MOTOR
 // -----------------------------------------------------------------------------
 #define MOTOR_PWM_FREQ_HZ        20000   // 20 kHz (di atas pendengaran)
-#define MOTOR_MAX_DUTY_PCT       40.0f   // batas duty uji tahap 1 (naikkan bertahap)
+// Suplai motor 5 V. Nilai awal saat boot; bisa diubah dengan perintah "DUTY" (tidak disimpan).
+#define MOTOR_MAX_DUTY_PCT       80.0f   // batas duty motor (%)
+#define MOTOR_MIN_DUTY_LIMIT_PCT 10.0f   // nilai terkecil yang diterima "DUTY"
 
 // Mode PWM DRV8833:
 //   1 = slow decay : duty 0% = REM (kedua input HIGH), torsi halus di duty kecil
@@ -62,7 +64,7 @@
 
 // Pembalik arah per motor. Ubah setelah melihat arah putar asli.
 // TODO: VERIFIKASI (tergantung polaritas kabel motor ke OUT1..OUT4)
-#define MOTOR_L_INVERT           0
+#define MOTOR_L_INVERT           1
 #define MOTOR_R_INVERT           0
 
 // Motor otomatis berhenti bila tidak ada perintah L/R/B dalam waktu ini
@@ -92,24 +94,24 @@
 //    seluruh pin mapping berada di satu tempat)
 // -----------------------------------------------------------------------------
 // Encoder (tahap 2) - TIM2 dan TIM4 mode encoder hardware
-#define PIN_ENC_L_A    PA0   // C1 kiri  (TIM2_CH1). PA0 juga tombol KEY board!
-#define PIN_ENC_L_B    PA1   // C2 kiri  (TIM2_CH2)
-#define PIN_ENC_R_A    PB6   // C1 kanan (TIM4_CH1)
-#define PIN_ENC_R_B    PB7   // C2 kanan (TIM4_CH2)
+#define PIN_ENC_L_A    PB6   // C1 kiri  (TIM4_CH1)
+#define PIN_ENC_L_B    PB7   // C2 kiri  (TIM4_CH2)
+#define PIN_ENC_R_A    PA0   // C1 kanan (TIM2_CH1). PA0 juga tombol KEY board!
+#define PIN_ENC_R_B    PA1   // C2 kanan (TIM2_CH2)
 
 // IMU GY-LSM6DS3 via I2C1 (dipakai tahap 3, parameter di bagian 7)
 // WAJIB: Wire.setSCL(PIN_IMU_SCL); Wire.setSDA(PIN_IMU_SDA); sebelum Wire.begin()
-// (default core = PB6/PB7 yang bentrok dengan encoder kanan; sudah dilakukan di Sensors.h)
+// (default core = PB6/PB7 yang bentrok dengan encoder kiri; sudah dilakukan di Sensors.h)
 #define PIN_IMU_SCL    PB8
 #define PIN_IMU_SDA    PB9
 
 // Potensiometer Kp/Ki/Kd (tahap 5)
-#define PIN_ADC_KP     PA2
+#define PIN_ADC_KP     PA5
 #define PIN_ADC_KI     PA3
 #define PIN_ADC_KD     PA4
 
 // Tegangan baterai via pembagi 100k (atas) / 47k (bawah) + 100 nF (tahap 6)
-#define PIN_ADC_VBAT   PA5
+#define PIN_ADC_VBAT   PA2
 
 // UART ke ESP32-C3 (tahap 7): Serial1 pada PA9/PA10, level 3,3 V, baud di bagian 10
 #define PIN_ESP_UART_TX  PA9
@@ -121,8 +123,8 @@
 // Semua nilai register/sensitivitas mengikuti datasheet LSM6DS3.
 // TODO: VERIFIKASI terhadap datasheet varian chip yang terpasang
 //       (LSM6DS3 WHO_AM_I = 0x69, LSM6DS3TR-C = 0x6A).
-#define IMU_I2C_CLOCK_HZ        400000   // TODO: VERIFIKASI pull-up modul; turunkan ke 100000 bila error
-#define IMU_I2C_ADDR            0x00     // 0x00 = otomatis (coba 0x6A lalu 0x6B); atau isi 0x6A / 0x6B
+#define IMU_I2C_CLOCK_HZ        100000   // TODO: VERIFIKASI pull-up modul; 400000 bila kabel/pull-up terbukti baik
+#define IMU_I2C_ADDR            0x6B     // SA0 modul terukur 3,2 V -> 0x6B (SA0 ke GND = 0x6A)
 #define IMU_ODR_HZ              416      // pilihan: 104, 208, 416, 833, 1660 (accel dan gyro sama)
 #define IMU_ACCEL_FS_G          4        // pilihan: 2, 4, 8, 16
 #define IMU_GYRO_FS_DPS         500      // pilihan: 245, 500, 1000, 2000
@@ -133,12 +135,12 @@
 #define IMU_STUCK_SAMPLES       5
 #define IMU_ERR_RECOVER_COUNT   3        // gagal baca berturut-turut sebelum pemulihan bus I2C
 #define IMU_CAL_SAMPLES         200      // kalibrasi bias gyro: jumlah sampel (1 detik pada 200 Hz)
-#define IMU_CAL_MAX_RANGE_DPS   3.0f     // selisih maks-min gyro saat kalibrasi; lebih = robot bergerak
+#define IMU_CAL_MAX_RANGE_DPS   8.0f     // selisih maks-min gyro saat kalibrasi; lebih = robot bergerak
 // Putaran dengan kecepatan TETAP tidak terlihat dari selisih maks-min, jadi diperiksa juga:
 // perubahan sudut accel antara awal dan akhir kalibrasi, dan besar rata-rata gyro.
 #define IMU_CAL_ANGLE_WINDOW    20       // jumlah sampel awal dan akhir yang dirata-rata
-#define IMU_CAL_MAX_PITCH_CHANGE_DEG 2.0f
-#define IMU_CAL_MAX_MEAN_DPS    10.0f    // bias gyro wajar maksimum   TODO: VERIFIKASI datasheet
+#define IMU_CAL_MAX_PITCH_CHANGE_DEG 3.0f
+#define IMU_CAL_MAX_MEAN_DPS    15.0f    // bias gyro wajar maksimum   TODO: VERIFIKASI datasheet
 #define IMU_PRINT_PERIOD_MS     100      // periode cetak perintah STREAM
 
 // Kerangka robot: X = maju, Y = kiri, Z = atas (tangan kanan).
@@ -147,9 +149,9 @@
 // Harus permutasi sumbu bertanda dengan determinan +1 (bukan cermin); dicek saat init.
 // TODO: VERIFIKASI orientasi pemasangan IMU di robot (gunakan perintah STREAM
 //       sambil memiringkan robot, lalu sesuaikan nilai di bawah).
-#define IMU_ROBOT_X_SRC   0
-#define IMU_ROBOT_X_SIGN  (+1)
-#define IMU_ROBOT_Y_SRC   1
+#define IMU_ROBOT_X_SRC   1        // diukur: condong depan -> accel Y sensor positif
+#define IMU_ROBOT_X_SIGN  (-1)
+#define IMU_ROBOT_Y_SRC   0
 #define IMU_ROBOT_Y_SIGN  (+1)
 #define IMU_ROBOT_Z_SRC   2
 #define IMU_ROBOT_Z_SIGN  (+1)
@@ -170,11 +172,22 @@
 // -----------------------------------------------------------------------------
 // Tombol ARM eksternal: satu kaki ke PB10, kaki lain ke GND (pull-up internal).
 // PB10 bebas dan tidak terpakai fungsi lain. PA0 (tombol KEY board) TIDAK bisa
-// dipakai karena PA0 = encoder kiri.   TODO: VERIFIKASI pin dan kabel tombol
+// dipakai karena PA0 = encoder kanan.   TODO: VERIFIKASI pin dan kabel tombol
 #define PIN_BUTTON              PB10
 #define BUTTON_ACTIVE_LOW       1        // 1 = tombol ke GND (pull-up internal); 0 = tombol ke 3V3
 #define BUTTON_DEBOUNCE_MS      30
-#define BUTTON_HOLD_MS          300      // tahan segini lama agar ARM (cegah sentuhan tidak sengaja)
+// Satu tombol, dua fungsi (dibedakan lama tekan):
+//   BUTTON_HOLD_MS .. BUTTON_ZERO_HOLD_MS lalu DILEPAS = ARM
+//   ditahan >= BUTTON_ZERO_HOLD_MS = kalibrasi titik 0 (hanya bila tidak ARMED)
+#define BUTTON_HOLD_MS          300      // tekan minimal segini agar ARM (cegah sentuhan tidak sengaja)
+#define BUTTON_ZERO_HOLD_MS     3000
+
+// Kalibrasi titik 0: setelah tombol dilepas, tunggu lalu rata-ratakan sudut.
+#define ZERO_CAL_SETTLE_MS      1000     // jeda agar guncangan melepas tombol hilang
+#define ZERO_CAL_SAMPLE_MS      1000     // lama pengukuran
+#define ZERO_CAL_MIN_SAMPLES    100      // 200 Hz x 1 detik = 200 sampel bila IMU lancar
+#define ZERO_CAL_MAX_RANGE_DEG  2.0f     // selisih maks-min; lebih = robot bergerak
+#define ZERO_CAL_MAX_OFFSET_DEG 15.0f    // koreksi total maksimum; lebih = pemasangan/sumbu salah
 
 // Sudut jatuh: bila |pitch| melebihi nilai ini saat ARM -> motor MATI dan terkunci.
 // Hidup lagi HANYA lewat tombol (bukan lewat Serial / ESP / dashboard).
@@ -195,8 +208,8 @@
 // -----------------------------------------------------------------------------
 // 11. ENCODER  -  TAHAP 2  (Hall encoder, quadrature, mode encoder hardware)
 // -----------------------------------------------------------------------------
-// Kiri  = TIM2 (PIN_ENC_L_A = TIM2_CH1, PIN_ENC_L_B = TIM2_CH2)  AF1
-// Kanan = TIM4 (PIN_ENC_R_A = TIM4_CH1, PIN_ENC_R_B = TIM4_CH2)  AF2
+// Kiri  = TIM4 (PIN_ENC_L_A = TIM4_CH1, PIN_ENC_L_B = TIM4_CH2)  AF2
+// Kanan = TIM2 (PIN_ENC_R_A = TIM2_CH1, PIN_ENC_R_B = TIM2_CH2)  AF1
 // Pin encoder TERIKAT ke timer di atas; mengganti pin berarti mengganti kode inisialisasi.
 //
 // Data dari pengguna: Hall encoder 7 PPR, rasio gearbox 50:1, roda 24 mm.
@@ -211,7 +224,7 @@
 // Pembalik tanda hitungan. Atur SETELAH arah motor benar (MOTOR_*_INVERT), sehingga
 // roda berputar MAJU = hitungan positif di kedua sisi.
 // TODO: VERIFIKASI (motor kiri/kanan terpasang berhadapan, biasanya salah satu perlu dibalik)
-#define ENC_L_INVERT            0
+#define ENC_L_INVERT            1
 #define ENC_R_INVERT            0
 
 // Filter masukan hardware timer (0..15; 15 = ~2,5 us pada 100 MHz). Membuang glitch
@@ -230,6 +243,10 @@
 #define ESP_UART_BAUD           115200   // keputusan pengguna; ESP32 memakai nilai yang sama
 #define ESP_TELEMETRY_ENABLE    1
 #define ESP_TELEMETRY_PERIOD_MS 100      // 10 pesan per detik
+// Jembatan serial: perintah teks dari Serial Monitor ESP32 (awalan '>') dijalankan
+// seperti dari USB, dan teks balasan dikirim ke ESP32. Aturan ARM tetap sama (hanya
+// tombol). 0 = matikan.
+#define UART_CONSOLE_ENABLE     1
 
 // -----------------------------------------------------------------------------
 // 12. PID KESEIMBANGAN  -  TAHAP 5
@@ -239,7 +256,7 @@
 // 1 = PID menggerakkan motor saat ARMED. Ubah ke 1 HANYA setelah uji IMU (arah pitch),
 //     arah motor, encoder dan pemutusan saat jatuh lolos. Uji pertama: roda TERANGKAT.
 #ifndef BALANCE_OUTPUT_ENABLE
-#define BALANCE_OUTPUT_ENABLE   0
+#define BALANCE_OUTPUT_ENABLE   1
 #endif
 
 // keluaran(% duty) = Kp*error + integral(Ki*error*dt) + Kd*pitchRate,  error = pitch - setpoint
@@ -285,7 +302,7 @@
 // -----------------------------------------------------------------------------
 // 13. BATERAI (VBAT)  -  TAHAP 6
 // -----------------------------------------------------------------------------
-// Pembagi: VBAT -> R_TOP -> PA5 -> R_BOTTOM -> GND, 100 nF dari PA5 ke GND.
+// Pembagi: VBAT -> R_TOP -> PA2 -> R_BOTTOM -> GND, 100 nF dari PA2 ke GND.
 // 0 = pembacaan baterai dimatikan (mis. pembagi belum dipasang).
 #define VBAT_MONITOR_ENABLE     1
 #define VBAT_R_TOP_OHM          100000.0f

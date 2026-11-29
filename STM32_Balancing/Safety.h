@@ -10,7 +10,8 @@
 //
 // Keputusan pengguna:
 //   - |pitch| > FALL_ANGLE_DEG (40 derajat) saat ARM -> motor MATI dan TERKUNCI.
-//   - Menyalakan kembali HANYA dengan tombol fisik (PIN_BUTTON), ditahan BUTTON_HOLD_MS.
+//   - Menyalakan kembali HANYA dengan tombol fisik (PIN_BUTTON): tekan minimal
+//     BUTTON_HOLD_MS lalu lepas. Ditahan >= BUTTON_ZERO_HOLD_MS = kalibrasi titik 0.
 //     Serial/ESP/dashboard tidak boleh ARM (kecuali ARM_FROM_SERIAL = 1, uji bangku).
 //
 // Keadaan:
@@ -24,7 +25,7 @@
 //   - Tombol harus terlihat DILEPAS dulu setelah boot. Tombol yang tertahan/korslet
 //     ke GND saat boot tidak pernah memicu ARM.
 //   - Kabel tombol putus = terbaca "lepas" (pull-up internal) -> tidak bisa ARM.
-//   - Satu penekanan hanya memicu SATU kali ARM; harus dilepas dulu untuk memicu lagi.
+//   - Satu penekanan hanya memicu SATU aksi (ARM atau kalibrasi titik 0).
 // =============================================================================
 #ifndef SAFETY_H
 #define SAFETY_H
@@ -75,6 +76,7 @@ static bool     btnSeenReleased = false;         // pernah terlihat dilepas seja
 static bool     btnHolding      = false;
 static bool     btnFired        = false;
 static uint32_t btnPressStartMs = 0;
+enum ButtonEvent : uint8_t { BTN_NONE = 0, BTN_ARM, BTN_ZERO };
 
 inline bool safetyButtonRaw() {
 #if BUTTON_ACTIVE_LOW
@@ -100,27 +102,30 @@ inline void safetyInit() {
   safetyTripReason = SAFE_REASON_NONE;
 }
 
-// Panggil tiap loop. Return true SEKALI per penekanan yang sudah ditahan cukup lama.
-inline bool safetyButtonPoll() {
+// Panggil tiap loop. BTN_ARM muncul SEKALI saat tombol dilepas; BTN_ZERO muncul
+// SEKALI saat tombol sudah ditahan cukup lama (penekanan itu tidak lagi memicu ARM).
+inline ButtonEvent safetyButtonPoll() {
   const uint32_t now = millis();
   const bool raw = safetyButtonRaw();
   if (raw != btnRawPressed) { btnRawPressed = raw; btnChangeMs = now; }
   if ((uint32_t)(now - btnChangeMs) >= (uint32_t)BUTTON_DEBOUNCE_MS) btnStable = btnRawPressed;
 
-  if (!btnStable) {                       // dilepas: siap untuk penekanan berikutnya
+  if (!btnStable) {                       // dilepas
+    const bool arm = btnHolding && !btnFired &&
+                     (uint32_t)(now - btnPressStartMs) >= (uint32_t)BUTTON_HOLD_MS;
     btnSeenReleased = true;
     btnHolding = false;
     btnFired   = false;
-    return false;
+    return arm ? BTN_ARM : BTN_NONE;
   }
-  if (!btnSeenReleased) return false;     // sudah tertekan sejak boot: abaikan
+  if (!btnSeenReleased) return BTN_NONE;  // sudah tertekan sejak boot: abaikan
 
   if (!btnHolding) { btnHolding = true; btnPressStartMs = now; }
-  if (!btnFired && (uint32_t)(now - btnPressStartMs) >= (uint32_t)BUTTON_HOLD_MS) {
+  if (!btnFired && (uint32_t)(now - btnPressStartMs) >= (uint32_t)BUTTON_ZERO_HOLD_MS) {
     btnFired = true;
-    return true;
+    return BTN_ZERO;
   }
-  return false;
+  return BTN_NONE;
 }
 
 // Umur sampel IMU layak terakhir (mikrodetik)
@@ -132,7 +137,7 @@ inline uint32_t safetyImuAgeUs() {
 inline ArmResult safetyCheckArm(bool pwmReady) {
   if (!pwmReady)                         return ARM_NO_PWM;
   if (!imuReady)                         return ARM_IMU_NOT_READY;
-  if (imuCalActive)                      return ARM_CAL_RUNNING;
+  if (imuCalActive || zeroActive)        return ARM_CAL_RUNNING;
   if (!balFilterReady)                   return ARM_FILTER_NOT_READY;
   if (!imuValid || safetyImuAgeUs() > (uint32_t)IMU_FAULT_TIMEOUT_US) return ARM_IMU_STALE;
 #if ARM_REQUIRE_CAL
