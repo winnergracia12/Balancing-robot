@@ -27,6 +27,7 @@ enum MotorSide : uint8_t { MOTOR_LEFT = 0, MOTOR_RIGHT = 1 };
 static const uint16_t MOTOR_DUTY_MAX = 4095;
 
 static HardwareTimer *motorTimer = nullptr;   // dibuat sekali di motorsInit()
+static bool     motorsReady      = false;     // hasil motorsInit() (diisi di setup)
 static uint32_t motorChannel[4]  = {0, 0, 0, 0};  // [0]=IN1 [1]=IN2 [2]=IN3 [3]=IN4
 static uint32_t motorPwmHz       = 0;         // frekuensi PWM aktual
 static bool     motorsArmed      = false;
@@ -45,11 +46,11 @@ inline bool motorsSetMaxDuty(float pct) {
 }
 
 // ---------------------------------------------------------------------------
-// Pin fault (opsional, default nonaktif)
+// Pin fault driver (USE_DRV_FAULT_PIN)
 // ---------------------------------------------------------------------------
 inline bool motorsFaultActive() {
 #if USE_DRV_FAULT_PIN
-  return digitalRead(PIN_DRV_NFAULT) == LOW;   // TODO: VERIFIKASI (aktif LOW, level 3,3 V)
+  return digitalRead(PIN_DRV_NFAULT) == LOW;   // nFAULT aktif LOW
 #else
   return false;
 #endif

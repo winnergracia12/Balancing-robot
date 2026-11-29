@@ -96,16 +96,20 @@ baca bagian jalur 5 V di [docs/hardware_guide.md](docs/hardware_guide.md).
 
 ```text
 ├── STM32_Balancing/          sketch STM32
-│   ├── STM32_Balancing.ino   setup, loop, perintah Serial
+│   ├── STM32_Balancing.ino   setup dan loop
 │   ├── config.h              pin dan seluruh parameter
 │   ├── MotorControl.h        PWM motor
-│   ├── Sensors.h             IMU, encoder, baterai
-│   ├── BalanceControl.h      filter sudut dan PID
+│   ├── Sensors.h             IMU
+│   ├── Encoder.h             encoder roda
+│   ├── Battery.h             tegangan baterai
+│   ├── BalanceControl.h      filter sudut, titik 0, PID
 │   ├── Safety.h              ARM, pemutusan motor
 │   ├── Communication.h       UART ke ESP32
 │   ├── Console.h             salinan teks Serial ke ESP32
 │   ├── Storage.h             simpan titik seimbang dan titik 0 di flash
 │   ├── Watchdog.h            watchdog
+│   ├── Report.h              cetak status
+│   ├── Commands.h            perintah teks (Serial, ESP32, web)
 │   └── build_opt.h           opsi compile (wajib ada)
 ├── ESP32C3_Communication/    sketch ESP32-C3
 │   ├── ESP32C3_Communication.ino
@@ -204,6 +208,7 @@ dari 15°. Perintah `ZERO` menampilkan koreksi, `ZERO RESET` menghapusnya.
 |-----------|------|
 | Menyala terus | ARMED |
 | Kedip lambat | DISARMED |
+| Kedip sedang | Kalibrasi berjalan |
 | Kedip cepat | TRIPPED (dimatikan safety) |
 | Kedip sangat cepat | Inisialisasi PWM gagal |
 
@@ -213,8 +218,8 @@ Serial Monitor 115200 dengan line ending *Newline*.
 
 | Perintah | Fungsi |
 |----------|--------|
-| `HELP` | Daftar perintah |
-| `?` | Status keseluruhan |
+| `HELP`, `H` | Daftar perintah |
+| `?`, `STATUS` | Status keseluruhan |
 | `X` / `DISARM` | Matikan motor |
 | `S`, `L <%>`, `R <%>`, `B <%>`, `BRAKE` | Kendali motor manual (saat ARMED) |
 | `SCAN`, `IMU`, `STREAM`, `CAL`, `STATS`, `REINIT` | IMU |

@@ -427,36 +427,7 @@ verified.
 
 ------------------------------------------------------------------------
 
-## 7. Decisions still requiring confirmation
-
-  -----------------------------------------------------------------------
-  Item                                Current status
-  ----------------------------------- -----------------------------------
-  Exact ESP32-C3 development-board    Not confirmed
-  model                               
-
-  ESP32-C3 UART GPIO assignment       GPIO4/GPIO5 are candidates only
-
-  Exact HW-627 sleep/enable and fault Must verify board silkscreen,
-  pin behavior                        jumper and electrical behavior
-
-  N20 encoder supply voltage and      Must verify motor variant/datasheet
-  output levels                       
-
-  N20 motor stall current             Not yet established
-
-  Buck converter current ratings      Must be selected/verified
-
-  Exact Black Pill board revision and Must verify
-  pin mapping                         
-
-  IMU breakout voltage, regulator and Must verify
-  I²C pull-ups                        
-  -----------------------------------------------------------------------
-
-------------------------------------------------------------------------
-
-## 8. Current project baseline
+## 7. Project baseline
 
 The current baseline is:
 
@@ -469,13 +440,10 @@ The current baseline is:
 -   Keep the folder structure small.
 -   Prefer `.ino` and `.h` files for now; no separate `.cpp` files at
     this stage.
--   Use the existing proposed STM32 pin mapping, subject to hardware
-    verification.
+-   Use the existing proposed STM32 pin mapping.
 -   Use a 6 V motor supply and a separate 5 V logic supply from the
     protected 2S1P battery distribution.
 -   No firmware implementation has been requested as part of this
     structure-only planning decision.
 
-**This document records the design discussion and current decisions.
-Hardware-dependent details remain provisional until the exact modules
-and board variants are verified.**
+**This document records the early design discussion.**

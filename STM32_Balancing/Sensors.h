@@ -1,9 +1,7 @@
 // =============================================================================
 // Sensors.h  -  STM32_Balancing
-// Antarmuka sensor.
-//  - TAHAP 3: IMU GY-LSM6DS3 lewat I2C1 (PB8 SCL, PB9 SDA).
-//  - TAHAP 2: Hall encoder lewat TIM4 (kiri) dan TIM2 (kanan), mode encoder hardware
-//    (bagian paling bawah file ini).
+// IMU GY-LSM6DS3 lewat I2C1 (PB8 SCL, PB9 SDA). Encoder ada di Encoder.h, baterai
+// di Battery.h.
 //
 // Aturan file (header-only, tanpa .cpp):
 //  - Hanya di-include SEKALI dari STM32_Balancing.ino; fungsi "inline",
@@ -20,7 +18,7 @@
 //  - Pemulihan   : bus I2C tersangkut ditangani imuBusRecover().
 //  - Kalibrasi   : bias gyro non-blocking (imuCalStart / imuCalPoll).
 //
-// Register LSM6DS3 yang dipakai (TODO: VERIFIKASI terhadap datasheet):
+// Register LSM6DS3 yang dipakai:
 //   0x0F WHO_AM_I | 0x10 CTRL1_XL | 0x11 CTRL2_G | 0x12 CTRL3_C
 //   0x20..0x21 OUT_TEMP | 0x22..0x27 gyro XYZ | 0x28..0x2D accel XYZ (little-endian)
 // =============================================================================
@@ -132,7 +130,7 @@ struct ImuSample {
   float    gyroRobot[3];   // kerangka ROBOT (dps)
   float    accRobot[3];    // kerangka ROBOT (g)
   float    tempC;
-  float    pitchAccDeg;    // HANYA diagnostik tahap 3 (accel saja); filter di tahap 4
+  float    pitchAccDeg;    // sudut dari accel saja (masukan complementary filter)
   float    pitchRateDps;   // = gyroRobot[1]
   uint32_t timeUs;         // micros() saat awal pembacaan
   uint32_t dtUs;           // selisih waktu nyata dari sampel sebelumnya (0 = sampel pertama)
@@ -462,9 +460,9 @@ inline bool imuUpdate() {
     imu.gyroDps[i] = (float)imu.rawG[i] * IMU_GYRO_DPS_PER_LSB - imuGyroBias[i];
     imu.accG[i]    = (float)imu.rawA[i] * IMU_ACCEL_G_PER_LSB;
   }
-  imu.tempC = 25.0f + (float)imu.rawT / 16.0f;          // TODO: VERIFIKASI (16 LSB/derajat C, 0 = 25 C)
+  imu.tempC = 25.0f + (float)imu.rawT / 16.0f;          // 16 LSB per derajat C, 0 = 25 C
 
-  // Kerangka robot + sudut kasar dari accel (diagnostik)
+  // Kerangka robot + sudut dari accel
   imuMapToRobot(imu.gyroDps, imu.gyroRobot);
   imuMapToRobot(imu.accG,    imu.accRobot);
   float pitchAcc = atan2f(-imu.accRobot[0], imu.accRobot[2]) * RAD_TO_DEG - imuPitchZeroDeg;
@@ -480,199 +478,6 @@ inline bool imuUpdate() {
 
 inline float imuAccelMagnitudeG() {
   return sqrtf(imu.accG[0] * imu.accG[0] + imu.accG[1] * imu.accG[1] + imu.accG[2] * imu.accG[2]);
-}
-
-// =============================================================================
-// ENCODER  -  TAHAP 2
-// Hall encoder quadrature dibaca oleh mode encoder HARDWARE timer (tanpa interupsi,
-// tanpa beban CPU): kiri = TIM4, kanan = TIM2, hitung x4 (kedua kanal, kedua tepi).
-// Counter timer 16-bit dijaga tetap kecil dengan membaca tiap loop() lalu
-// diakumulasi ke int32. Selisih int16 aman terhadap wrap selama < 32768 hitungan
-// antar pembacaan (pada 300 rpm hanya ~7000 hitungan/detik).
-// Tanda positif = roda berputar MAJU (atur ENC_*_INVERT di config.h).
-// =============================================================================
-#define ENC_COUNTS_PER_WHEEL_REV  ((float)ENC_PPR * 4.0f * ENC_GEAR_RATIO)
-#define ENC_MM_PER_COUNT          (WHEEL_DIAMETER_MM * 3.14159265f / ENC_COUNTS_PER_WHEEL_REV)
-
-enum EncSide : uint8_t { ENC_LEFT = 0, ENC_RIGHT = 1 };
-
-static TIM_HandleTypeDef encHandle[2];
-static bool     encReady             = false;
-static int32_t  encCount[2]          = {0, 0};     // akumulasi hitungan (x4), sudah dikali tanda
-static uint16_t encLastRaw[2]        = {0, 0};
-static float    encRpm[2]            = {0.0f, 0.0f};        // rpm RODA
-static float    encSpeedMmS[2]       = {0.0f, 0.0f};        // kecepatan linear roda
-static uint32_t encWindowStartUs     = 0;
-static int32_t  encWindowStartCount[2] = {0, 0};
-static uint32_t encWindowDtUs        = 0;          // lama jendela terakhir (diagnostik)
-
-// Siapkan dua pin (A, B) sebagai input alternate function timer, lalu timer encoder.
-inline bool encInitOne(EncSide side, TIM_TypeDef *inst, uint32_t af, uint8_t pinA, uint8_t pinB) {
-  const uint8_t pins[2] = {pinA, pinB};
-  for (uint8_t i = 0; i < 2; i++) {
-    const PinName pn = digitalPinToPinName(pins[i]);
-    if (pn == NC) return false;
-    set_GPIO_Port_Clock(STM_PORT(pn));
-    GPIO_InitTypeDef g;
-    memset(&g, 0, sizeof(g));
-    g.Pin       = digitalPinToBitMask(pins[i]);
-    g.Mode      = GPIO_MODE_AF_PP;
-    g.Pull      = ENC_PULLUP ? GPIO_PULLUP : GPIO_NOPULL;
-    g.Speed     = GPIO_SPEED_FREQ_LOW;
-    g.Alternate = af;
-    HAL_GPIO_Init(digitalPinToPort(pins[i]), &g);
-  }
-
-  if (inst == TIM2) __HAL_RCC_TIM2_CLK_ENABLE();
-  else              __HAL_RCC_TIM4_CLK_ENABLE();
-
-  TIM_HandleTypeDef &h = encHandle[side];
-  memset(&h, 0, sizeof(h));
-  h.Instance               = inst;
-  h.Init.Prescaler         = 0;
-  h.Init.CounterMode       = TIM_COUNTERMODE_UP;
-  h.Init.Period            = 0xFFFF;                 // 16-bit juga untuk TIM2 (seragam)
-  h.Init.ClockDivision     = TIM_CLOCKDIVISION_DIV1;
-  h.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-
-  TIM_Encoder_InitTypeDef e;
-  memset(&e, 0, sizeof(e));
-  e.EncoderMode = TIM_ENCODERMODE_TI12;                // x4
-  e.IC1Polarity = TIM_ICPOLARITY_RISING;
-  e.IC1Selection = TIM_ICSELECTION_DIRECTTI;
-  e.IC1Prescaler = TIM_ICPSC_DIV1;
-  e.IC1Filter   = ENC_INPUT_FILTER;
-  e.IC2Polarity = TIM_ICPOLARITY_RISING;
-  e.IC2Selection = TIM_ICSELECTION_DIRECTTI;
-  e.IC2Prescaler = TIM_ICPSC_DIV1;
-  e.IC2Filter   = ENC_INPUT_FILTER;
-
-  if (HAL_TIM_Encoder_Init(&h, &e) != HAL_OK) return false;
-  __HAL_TIM_SET_COUNTER(&h, 0);
-  if (HAL_TIM_Encoder_Start(&h, TIM_CHANNEL_ALL) != HAL_OK) return false;
-  encLastRaw[side] = 0;
-  return true;
-}
-
-inline bool encInit() {
-  encReady = false;
-  encCount[0] = encCount[1] = 0;
-  encRpm[0] = encRpm[1] = 0.0f;
-  encSpeedMmS[0] = encSpeedMmS[1] = 0.0f;
-  encWindowStartCount[0] = encWindowStartCount[1] = 0;
-
-  if (!encInitOne(ENC_LEFT,  TIM4, GPIO_AF2_TIM4, PIN_ENC_L_A, PIN_ENC_L_B)) return false;
-  if (!encInitOne(ENC_RIGHT, TIM2, GPIO_AF1_TIM2, PIN_ENC_R_A, PIN_ENC_R_B)) return false;
-
-  encWindowStartUs = micros();
-  encReady = true;
-  return true;
-}
-
-// Panggil tiap loop(). Murah: dua pembacaan register + aritmetika bilangan bulat.
-inline void encUpdate() {
-  if (!encReady) return;
-
-  for (uint8_t i = 0; i < 2; i++) {
-    const uint16_t raw = (uint16_t)__HAL_TIM_GET_COUNTER(&encHandle[i]);
-    int16_t d = (int16_t)(uint16_t)(raw - encLastRaw[i]);
-    encLastRaw[i] = raw;
-    const bool inv = (i == ENC_LEFT) ? (ENC_L_INVERT != 0) : (ENC_R_INVERT != 0);
-    encCount[i] += inv ? -(int32_t)d : (int32_t)d;
-  }
-
-  const uint32_t now = micros();
-  const uint32_t dtUs = (uint32_t)(now - encWindowStartUs);
-  if (dtUs >= (uint32_t)ENC_RPM_WINDOW_MS * 1000u) {
-    const float dtS = (float)dtUs * 1.0e-6f;
-    for (uint8_t i = 0; i < 2; i++) {
-      const float cps = (float)(encCount[i] - encWindowStartCount[i]) / dtS;   // hitungan/detik
-      encRpm[i]      = cps / ENC_COUNTS_PER_WHEEL_REV * 60.0f;
-      encSpeedMmS[i] = cps * ENC_MM_PER_COUNT;
-      encWindowStartCount[i] = encCount[i];
-    }
-    encWindowStartUs = now;
-    encWindowDtUs    = dtUs;
-  }
-}
-
-// Nol-kan hitungan (tidak mengubah arah/tanda). Dipakai perintah ENCZERO.
-inline void encZero() {
-  if (!encReady) return;
-  encUpdate();                                 // serap hitungan yang tertunda
-  encCount[0] = encCount[1] = 0;
-  encWindowStartCount[0] = encWindowStartCount[1] = 0;
-  encWindowStartUs = micros();
-  encRpm[0] = encRpm[1] = 0.0f;
-  encSpeedMmS[0] = encSpeedMmS[1] = 0.0f;
-}
-
-inline float encWheelTurns(EncSide s) {
-  return (float)encCount[s] / ENC_COUNTS_PER_WHEEL_REV;
-}
-
-// =============================================================================
-// BATERAI (VBAT)  -  TAHAP 6
-// Pembagi tegangan ke PIN_ADC_VBAT (PA2). Dibaca periodik, di-low-pass, lalu dibandingkan dengan
-// VBAT_WARN_V / VBAT_CUTOFF_V. Nilai 0.0 pada ambang = fungsi itu nonaktif.
-//   vbatLow : di bawah cutoff terus-menerus selama VBAT_CUTOFF_DELAY_MS; baru
-//             hilang bila tegangan >= cutoff + VBAT_HYST_V.
-// =============================================================================
-static float    vbatV            = 0.0f;    // tegangan pack setelah filter
-static bool     vbatWarn         = false;
-static bool     vbatLow          = false;
-static bool     vbatBelow        = false;
-static uint32_t vbatBelowSinceMs = 0;
-static uint32_t vbatLastMs       = 0;
-
-// Satu pembacaan (rata-rata 4 sampel) dalam volt pack
-inline float vbatReadNow() {
-  uint32_t sum = 0;
-  for (uint8_t i = 0; i < 4; i++) sum += (uint32_t)analogRead(PIN_ADC_VBAT);
-  const float pinV = ((float)sum / 4.0f) / 4095.0f * VBAT_ADC_REF_V;
-  return pinV * (VBAT_R_TOP_OHM + VBAT_R_BOTTOM_OHM) / VBAT_R_BOTTOM_OHM * VBAT_CAL_FACTOR;
-}
-
-inline void vbatInit() {
-#if VBAT_MONITOR_ENABLE
-  analogReadResolution(12);
-  vbatV      = vbatReadNow();
-  vbatLow    = (VBAT_CUTOFF_V > 0.0f) && (vbatV < VBAT_CUTOFF_V);
-  vbatWarn   = (VBAT_WARN_V   > 0.0f) && (vbatV < VBAT_WARN_V);
-  vbatBelow  = false;
-  vbatLastMs = millis();
-#endif
-}
-
-// Panggil tiap loop()
-inline void vbatUpdate() {
-#if VBAT_MONITOR_ENABLE
-  const uint32_t now = millis();
-  if ((uint32_t)(now - vbatLastMs) < (uint32_t)VBAT_READ_PERIOD_MS) return;
-  vbatLastMs = now;
-  vbatV += VBAT_FILTER_ALPHA * (vbatReadNow() - vbatV);
-
-  vbatWarn = (VBAT_WARN_V > 0.0f) && (vbatV < VBAT_WARN_V);
-
-  if (VBAT_CUTOFF_V > 0.0f) {
-    if (vbatV < VBAT_CUTOFF_V) {
-      if (!vbatBelow) { vbatBelow = true; vbatBelowSinceMs = now; }
-      else if ((uint32_t)(now - vbatBelowSinceMs) >= (uint32_t)VBAT_CUTOFF_DELAY_MS) vbatLow = true;
-    } else {
-      vbatBelow = false;
-      if (vbatV >= VBAT_CUTOFF_V + VBAT_HYST_V) vbatLow = false;
-    }
-  }
-#endif
-}
-
-// ARM ditolak bila true
-inline bool vbatBlocksArm() {
-#if VBAT_MONITOR_ENABLE
-  return (VBAT_CUTOFF_V > 0.0f) && (vbatLow || vbatV < VBAT_CUTOFF_V);
-#else
-  return false;
-#endif
 }
 
 #endif  // SENSORS_H

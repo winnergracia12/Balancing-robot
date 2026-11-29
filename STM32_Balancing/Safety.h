@@ -1,14 +1,13 @@
 // =============================================================================
 // Safety.h  -  STM32_Balancing
-// Bagian dari TAHAP 6: aturan pemutusan motor dan ARM lewat tombol.
-// Termasuk pemutusan karena baterai rendah (pembacaan di Sensors.h). Watchdog ada di
-// Watchdog.h. Fault driver aktif hanya bila USE_DRV_FAULT_PIN = 1. Deteksi encoder
+// ARM lewat tombol dan aturan pemutusan motor: jatuh, data IMU basi, sudut tidak
+// valid, fault driver, baterai rendah. Watchdog ada di Watchdog.h. Deteksi encoder
 // macet belum ada.
 //
 // Aturan file (header-only, tanpa .cpp): hanya di-include SEKALI dari .ino,
 // fungsi "inline", variabel "static". Tanpa delay() dan tanpa alokasi dinamis.
 //
-// Keputusan pengguna:
+// Aturan:
 //   - |pitch| > FALL_ANGLE_DEG (40 derajat) saat ARM -> motor MATI dan TERKUNCI.
 //   - Menyalakan kembali HANYA dengan tombol fisik (PIN_BUTTON): tekan minimal
 //     BUTTON_HOLD_MS lalu lepas. Ditahan >= BUTTON_ZERO_HOLD_MS = kalibrasi titik 0.
@@ -34,6 +33,7 @@
 #include "config.h"
 #include "MotorControl.h"
 #include "Sensors.h"
+#include "Battery.h"
 #include "BalanceControl.h"
 
 enum SafetyState : uint8_t { SAFETY_DISARMED = 0, SAFETY_ARMED, SAFETY_TRIPPED };
@@ -44,7 +44,7 @@ enum SafetyReason : uint8_t {
   SAFE_REASON_FALL,          // |pitch| > FALL_ANGLE_DEG
   SAFE_REASON_IMU_STALE,     // sampel IMU layak terakhir terlalu lama
   SAFE_REASON_ANGLE_INVALID, // pitch bukan angka (NaN/inf)
-  SAFE_REASON_DRIVER_FAULT,  // nFAULT driver (hanya bila USE_DRV_FAULT_PIN = 1)
+  SAFE_REASON_DRIVER_FAULT,  // nFAULT driver (bila USE_DRV_FAULT_PIN = 1)
   SAFE_REASON_BATTERY        // baterai di bawah VBAT_CUTOFF_V
 };
 

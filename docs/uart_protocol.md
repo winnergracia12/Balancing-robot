@@ -1,6 +1,6 @@
 # Protokol UART STM32 ↔ ESP32-C3
 
-**Versi telemetri: 3. Versi perintah: 1.** Belum diuji dengan kedua board.
+**Versi telemetri: 3. Versi perintah: 1.**
 **Kedua board harus di-upload ulang** setelah versi berubah; versi berbeda ditolak.
 
 ## Sambungan
@@ -95,7 +95,7 @@ Aktif bila `UART_CONSOLE_ENABLE 1` di STM32.
 
 Perintah maksimal 31 karakter (27 dari Serial Monitor ESP32 atau web).
 
-Daftar izin web (`webCommandAllowed` di `STM32_Balancing.ino`): `HELP`, `H`, `?`,
+Daftar izin web (`webCommandAllowed` di `STM32_Balancing/Commands.h`): `HELP`, `H`, `?`,
 `STATUS`, `SAFE`, `IMU`, `SCAN`, `STREAM`, `CAL`, `STATS`, `REINIT`, `ZERO`, `ENC`,
 `ENCS`, `ENCZERO`, `BAT`, `UART`, `PID`, `PIDS`, `PIDSRC`, `DUTY`, `X`, `DISARM`.
 

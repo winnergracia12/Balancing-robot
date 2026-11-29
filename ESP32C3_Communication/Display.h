@@ -1,6 +1,6 @@
 // =============================================================================
 // Display.h  -  ESP32C3_Communication
-// TAHAP 8: layar ST7789 240x240 (tanpa CS), hanya menampilkan data telemetri.
+// Layar ST7789 240x240 (tanpa CS), hanya menampilkan data telemetri.
 //
 //   +------------------------------+
 //   | ARMED            PID:OFF     |  status safety, keluaran PID aktif/tidak

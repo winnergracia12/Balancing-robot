@@ -1,9 +1,10 @@
 // =============================================================================
 // ESP32C3_Communication.ino  -  ESP32-C3 SuperMini Plus (V2)
-// TAHAP 7: UART dengan STM32 (telemetri, perintah PID, konsol).
-// TAHAP 8: display ST7789 240x240 tanpa CS (Display.h).
-// TAHAP 9: hotspot + web dashboard: gain PID, kalibrasi, dan terminal serial STM32.
-//          Web tidak bisa ARM atau menggerakkan motor (bisa mematikan lewat X/DISARM).
+// Communication.h : UART dengan STM32 (telemetri, perintah PID, konsol).
+// Display.h       : layar ST7789 240x240 tanpa pin CS.
+// WiFiWeb.h       : hotspot + web dashboard (gain PID, kalibrasi, terminal serial).
+//                   Web tidak bisa ARM atau menggerakkan motor (bisa mematikan
+//                   lewat X / DISARM).
 //
 // Arduino IDE:
 //   Board             : ESP32C3 Dev Module

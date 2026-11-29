@@ -1,8 +1,9 @@
 // =============================================================================
 // Communication.h  -  ESP32C3_Communication
 // UART dengan STM32. Format: docs/uart_protocol.md
-//   Terima : $T,3,...*CS   telemetri
-//   Kirim  : $C,1,id,cmd,a,b,c*CS   HANYA sumber PID (S) dan gain web (G)
+//   Terima : $T,3,...*CS   telemetri;  #teks / +teks   konsol STM32
+//   Kirim  : $C,1,id,cmd,a,b,c*CS   sumber PID (S) dan gain web (G)
+//            >teks (Serial Monitor USB) dan !teks (terminal web)
 // Setiap perintah dikirim ulang sampai STM32 membalas lewat telemetri (ackId) atau
 // batas percobaan habis. Satu perintah diproses pada satu waktu.
 // Pesan dengan checksum/format salah dibuang. Parser memakai buffer tetap, tanpa

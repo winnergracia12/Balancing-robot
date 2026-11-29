@@ -1,13 +1,13 @@
 // =============================================================================
 // Communication.h  -  STM32_Balancing
-// TAHAP 7: UART ke ESP32-C3 lewat USART1 (PA9 TX, PA10 RX).
+// UART ke ESP32-C3 lewat USART1 (PA9 TX, PA10 RX).
 //   STM32 -> ESP32 : telemetri 10 Hz
 //   ESP32 -> STM32 : perintah sumber PID dan gain, serta teks konsol
 // Format pesan: docs/uart_protocol.md
 //
 // KESELAMATAN:
 //  - Pesan "$C" hanya bisa mengubah sumber gain (pot/web) dan Kp/Ki/Kd web.
-//  - Teks konsol dari terminal web disaring (webCommandAllowed di .ino): tidak bisa
+//  - Teks konsol dari terminal web disaring (webCommandAllowed di Commands.h): tidak bisa
 //    ARM, menggerakkan motor, atau mengubah setpoint.
 //  - Perintah harus lolos checksum, format ketat, dan batas PID_K*_MAX.
 //  - Tidak pernah menunggu: bila buffer kirim tidak cukup, pesan DILEWATI.
@@ -26,6 +26,8 @@
 #include "Console.h"
 #include "MotorControl.h"
 #include "Sensors.h"
+#include "Encoder.h"
+#include "Battery.h"
 #include "BalanceControl.h"
 #include "Safety.h"
 
@@ -137,7 +139,7 @@ inline bool commHandleCommand(char *s) {
 }
 
 // Baca byte masuk tanpa menunggu. "$C..." = perintah PID; ">teks" = konsol USB ESP32;
-// "!teks" = terminal web (dibatasi di .ino).
+// "!teks" = terminal web (dibatasi webCommandAllowed).
 // Data lain dibuang (mis. log boot ESP32).
 inline void commReceive() {
   uint8_t budget = 64;
@@ -158,7 +160,7 @@ inline void commReceive() {
       if (commRxText) {
         if (commRxLen > 0 && commRxLen < sizeof(commCmdLine)) {
           strcpy(commCmdLine, commRx);
-          commCmdReady = true;              // diproses .ino pada putaran yang sama
+          commCmdReady = true;              // diproses loop() pada putaran yang sama
         }
       } else if (commHandleCommand(commRx)) commRxGood++;
       else commRxBad++;

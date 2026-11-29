@@ -1,7 +1,7 @@
 // =============================================================================
 // BalanceControl.h  -  STM32_Balancing
-// TAHAP 4: estimasi sudut pitch dengan complementary filter.
-// TAHAP 5: PID keseimbangan, gain dari 3 potensiometer ATAU web (bagian bawah file ini).
+// Berurutan: estimasi pitch (complementary filter), kalibrasi titik 0, lalu PID
+// keseimbangan dengan gain dari 3 potensiometer ATAU web.
 //
 // Aturan file (header-only, tanpa .cpp): hanya di-include SEKALI dari .ino,
 // fungsi "inline", variabel "static". Tanpa alokasi dinamis, tanpa delay().
@@ -155,7 +155,7 @@ inline ZeroResult zeroCalUpdate(bool newAngle, bool buttonDown) {
 }
 
 // =============================================================================
-// PID KESEIMBANGAN  -  TAHAP 5
+// PID KESEIMBANGAN
 //   error  = pitch - setpoint
 //   output = Kp*error + iTerm + Kd*pitchRate        (% duty, positif = maju)
 //   iTerm += Ki*error*dt                            (disimpan sebagai suku, bukan

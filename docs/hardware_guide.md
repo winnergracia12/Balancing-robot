@@ -24,7 +24,7 @@ masing-masing sketch; bila berbeda dengan dokumen ini, `config.h` yang berlaku.
 | PA3 | ADC_KI | Potensiometer Ki | ADC1_IN3 |
 | PA4 | ADC_KD | Potensiometer Kd | ADC1_IN4 |
 | PA2 | ADC_VBAT | Pembagi tegangan baterai | ADC1_IN2 |
-| PB10 | BTN_ARM | Tombol ARM ke GND | GPIO |
+| PB10 | BTN | Tombol ARM / kalibrasi ke GND | GPIO |
 | PA9 | UART TX | ESP32-C3 GPIO20 | USART1 |
 | PA10 | UART RX | ESP32-C3 GPIO21 | USART1 |
 
@@ -197,6 +197,6 @@ perintah gain PID dan teks konsol ESP32 → STM32. Format: [uart_protocol.md](ua
 |-----------|--------|
 | Motor memakai PA6/PA7 dan PB0/PB1 (bukan PB4/PB5) | PB4 ber-pull-up saat reset |
 | Motor kiri di PB0/PB1, kanan di PA6/PA7 | Roda kiri dan kanan ditukar |
-| PA2 untuk tegangan baterai, PA5 untuk pot Kp | Proteksi baterai di STM32; kedua pin ditukar atas permintaan |
+| PA2 untuk tegangan baterai, PA5 untuk pot Kp | Proteksi baterai di STM32; kedua pin ditukar |
 | UART ESP32-C3 di GPIO20/21 | GPIO4/5 dipakai display |
 | Tombol ARM di PB10 | PA0 dipakai encoder |

@@ -7,7 +7,8 @@
 #include <Arduino.h>
 
 // -----------------------------------------------------------------------------
-// UART dengan STM32: telemetri masuk; keluar hanya perintah PID. Format: docs/uart_protocol.md
+// UART dengan STM32: telemetri masuk; keluar perintah PID dan teks konsol.
+// Format: docs/uart_protocol.md
 // -----------------------------------------------------------------------------
 #define PIN_UART_RX         20       // <- STM32 PA9 (TX)
 #define PIN_UART_TX         21       // -> STM32 PA10 (RX): perintah sumber PID dan gain
@@ -20,13 +21,13 @@
 // Hotspot (access point) milik ESP32 sendiri
 // -----------------------------------------------------------------------------
 #define WIFI_AP_SSID        "BalancingRobot"
-// PLACEHOLDER: GANTI sebelum dipakai. Minimal 8 karakter; "" = hotspot tanpa password.
+// Password bawaan tertulis di repositori: GANTI. Minimal 8 karakter; "" = tanpa password.
 // PENTING: siapa pun yang tersambung ke hotspot bisa mengubah gain PID dari web.
 #define WIFI_AP_PASSWORD    "balancing123"
 #define WIFI_AP_CHANNEL     1
 #define WIFI_AP_MAX_CLIENTS 4
 // 1 = turunkan daya pancar. Coba bila hotspot tidak terlihat / sering putus
-// (sebagian board SuperMini punya masalah antena).   TODO: VERIFIKASI
+// (sebagian board SuperMini punya masalah antena).
 #define WIFI_LOW_TX_POWER   0
 
 #define MDNS_HOSTNAME       "balancing"   // http://balancing.local (tidak semua ponsel mendukung)
@@ -48,8 +49,8 @@
 #define PIN_TFT_RST         3        // "RES"
 #define PIN_TFT_BLK         1        // backlight
 #define TFT_SPI_HZ          20000000 // bisa dinaikkan ke 40000000 setelah layar terbukti jalan
-#define TFT_ROTATION        0        // 0..3, sesuai arah pemasangan   TODO: VERIFIKASI
-#define TFT_BRIGHTNESS      255      // 0..255 (anggapan: BLK aktif HIGH)   TODO: VERIFIKASI
+#define TFT_ROTATION        0        // 0..3, sesuai arah pemasangan
+#define TFT_BRIGHTNESS      255      // 0..255 (BLK aktif HIGH)
 #define TFT_REFRESH_MS      200      // selang pembaruan layar
 
 // -----------------------------------------------------------------------------
@@ -59,7 +60,7 @@
 #define BATTERY_MIN_VALID_MV  5000     // di bawah ini dianggap tidak tersambung
 
 // Tabel PERKIRAAN umum Li-ion (mV per sel -> persen). Bukan data sel Anda; tegangan
-// turun saat motor menarik arus, jadi persen hanya indikasi kasar.   TODO: VERIFIKASI
+// turun saat motor menarik arus, jadi persen hanya indikasi kasar.
 static const int BATTERY_TABLE_MV[]  = {3300, 3450, 3680, 3740, 3770, 3790, 3820, 3870, 3920, 3980, 4060, 4200};
 static const int BATTERY_TABLE_PCT[] = {   0,    5,   10,   20,   30,   40,   50,   60,   70,   80,   90,  100};
 static const int BATTERY_TABLE_LEN   = sizeof(BATTERY_TABLE_MV) / sizeof(BATTERY_TABLE_MV[0]);

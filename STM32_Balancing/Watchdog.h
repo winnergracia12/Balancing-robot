@@ -1,6 +1,6 @@
 // =============================================================================
 // Watchdog.h  -  STM32_Balancing
-// TAHAP 6: watchdog independen (IWDG).
+// Watchdog independen (IWDG).
 //
 // Alasan: PWM dibuat oleh timer hardware, jadi motor TETAP berputar walaupun CPU
 // macet. IWDG mereset MCU bila wdgKick() tidak dipanggil tepat waktu; setelah reset
