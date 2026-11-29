@@ -1,7 +1,11 @@
 // =============================================================================
 // WiFiWeb.h  -  ESP32C3_Communication
-// Hotspot ESP32 + web server asinkron. HANYA MENAMPILKAN DATA:
-// semua rute GET ("/", "/style.css", "/script.js", "/data"); tidak ada yang mengubah apa pun.
+// Hotspot ESP32 + web server asinkron.
+//   GET  "/", "/style.css", "/script.js", "/data"  : tampilan
+//   POST "/pid/source" (web=0|1)                   : pilih sumber gain
+//   POST "/pid/gains"  (kp, ki, kd)                : nilai gain dari web
+// Hanya gain PID yang bisa diubah; tidak ada rute untuk ARM, mematikan motor, atau
+// setpoint. STM32 memeriksa lagi batasnya.
 // Library: "ESP Async WebServer" dan "Async TCP" (penerbit ESP32Async).
 //
 // Halaman web:
@@ -41,7 +45,7 @@ inline void webSendData(AsyncWebServerRequest *request) {
   const bool have = commSnapshot(t, age);
   const bool link = have && age <= LINK_TIMEOUT_MS;
 
-  char json[520];
+  char json[720];
   if (!have) {
     snprintf(json, sizeof(json), "{\"have\":false,\"link\":false,\"bad\":%lu}", (unsigned long)commBad);
   } else {
@@ -56,17 +60,64 @@ inline void webSendData(AsyncWebServerRequest *request) {
       "\"state\":%u,\"reason\":%u,\"pitch\":%.2f,\"rate\":%.1f,"
       "\"kp\":%.2f,\"ki\":%.2f,\"kd\":%.3f,\"sp\":%.2f,\"out\":%.1f,"
       "\"mL\":%.1f,\"mR\":%.1f,\"rpmL\":%.1f,\"rpmR\":%.1f,"
-      "\"vbat\":%s,\"pct\":%s,\"flags\":%u}",
+      "\"vbat\":%s,\"pct\":%s,\"flags\":%u,"
+      "\"pkp\":%.2f,\"pki\":%.2f,\"pkd\":%.3f,\"cmd\":%u}",
       link ? "true" : "false", (unsigned long)age, (unsigned long)t.seq, (unsigned long)commBad,
       (unsigned)t.state, (unsigned)t.reason, t.pitchDeg, t.rateDps,
       t.kp, t.ki, t.kd, t.setpointDeg, t.outPct,
       t.motorL, t.motorR, t.rpmL, t.rpmR,
-      vbat, pct, (unsigned)t.flags);
+      vbat, pct, (unsigned)t.flags,
+      t.potKp, t.potKi, t.potKd, (unsigned)cmdState);
   }
 
   AsyncWebServerResponse *res = request->beginResponse(200, "application/json", json);  // disalin
   res->addHeader("Cache-Control", "no-store");
   request->send(res);
+}
+
+// ---------------------------------------------------------------------------
+// Perintah PID dari web
+// ---------------------------------------------------------------------------
+inline bool webLinkUp() {
+  Telemetry t = {};
+  uint32_t age = 0;
+  return commSnapshot(t, age) && age <= LINK_TIMEOUT_MS;
+}
+
+// Angka dari form: seluruh teks harus angka, terbatas, tidak negatif.
+// Batas atas sebenarnya (PID_K*_MAX) diperiksa STM32.
+inline bool webGainParam(AsyncWebServerRequest *request, const char *name, float &out) {
+  if (!request->hasParam(name, true)) return false;
+  const String value = request->getParam(name, true)->value();
+  char *end = nullptr;
+  const double v = strtod(value.c_str(), &end);
+  if (end == value.c_str() || *end != '\0') return false;
+  if (!isfinite(v) || v < 0.0 || v > 1000.0) return false;
+  out = (float)v;
+  return true;
+}
+
+inline void webQueueAndReply(AsyncWebServerRequest *request, char cmd, long a, long b, long c) {
+  if (!webLinkUp()) { request->send(503, "text/plain", "STM32 tidak terhubung"); return; }
+  if (!commQueueCommand(cmd, a, b, c)) { request->send(409, "text/plain", "perintah sebelumnya belum selesai"); return; }
+  request->send(202, "text/plain", "dikirim");
+}
+
+inline void webSetSource(AsyncWebServerRequest *request) {
+  if (!request->hasParam("web", true)) { request->send(400, "text/plain", "parameter web=0|1"); return; }
+  const String v = request->getParam("web", true)->value();
+  if (v != "0" && v != "1") { request->send(400, "text/plain", "parameter web=0|1"); return; }
+  webQueueAndReply(request, 'S', v == "1" ? 1 : 0, 0, 0);
+}
+
+inline void webSetGains(AsyncWebServerRequest *request) {
+  float kp, ki, kd;
+  if (!webGainParam(request, "kp", kp) || !webGainParam(request, "ki", ki) ||
+      !webGainParam(request, "kd", kd)) {
+    request->send(400, "text/plain", "kp, ki, kd harus angka tidak negatif");
+    return;
+  }
+  webQueueAndReply(request, 'G', lroundf(kp * 100.0f), lroundf(ki * 100.0f), lroundf(kd * 1000.0f));
 }
 
 // Return false bila hotspot gagal dibuat
@@ -94,6 +145,8 @@ inline bool webInit() {
     webSendAsset(request, "application/javascript; charset=utf-8", script_js_gz, script_js_gz_len);
   });
   webServer.on("/data", HTTP_GET, [](AsyncWebServerRequest *request) { webSendData(request); });
+  webServer.on("/pid/source", HTTP_POST, [](AsyncWebServerRequest *request) { webSetSource(request); });
+  webServer.on("/pid/gains", HTTP_POST, [](AsyncWebServerRequest *request) { webSetGains(request); });
   webServer.onNotFound([](AsyncWebServerRequest *request) {
     request->send(404, "text/plain", "tidak ditemukan");
   });

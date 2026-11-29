@@ -7,18 +7,21 @@
 #include <Arduino.h>
 
 // -----------------------------------------------------------------------------
-// UART dari STM32 (satu arah: ESP32 hanya MENERIMA). Format: docs/uart_protocol.md
+// UART dengan STM32: telemetri masuk; keluar hanya perintah PID. Format: docs/uart_protocol.md
 // -----------------------------------------------------------------------------
 #define PIN_UART_RX         20       // <- STM32 PA9 (TX)
-#define PIN_UART_TX         21       // -> STM32 PA10 (RX); tidak ada data yang dikirim
+#define PIN_UART_TX         21       // -> STM32 PA10 (RX): perintah sumber PID dan gain
 #define STM_UART_BAUD       115200   // harus sama dengan ESP_UART_BAUD di STM32
 #define LINK_TIMEOUT_MS     1000     // tanpa pesan valid selama ini = "STM32 tidak terhubung"
+#define CMD_RETRY_MS        200      // perintah dikirim ulang bila belum dibalas
+#define CMD_MAX_TRIES       5        // setelah ini dilaporkan "tidak ada balasan"
 
 // -----------------------------------------------------------------------------
 // Hotspot (access point) milik ESP32 sendiri
 // -----------------------------------------------------------------------------
 #define WIFI_AP_SSID        "BalancingRobot"
 // PLACEHOLDER: GANTI sebelum dipakai. Minimal 8 karakter; "" = hotspot tanpa password.
+// PENTING: siapa pun yang tersambung ke hotspot bisa mengubah gain PID dari web.
 #define WIFI_AP_PASSWORD    "balancing123"
 #define WIFI_AP_CHANNEL     1
 #define WIFI_AP_MAX_CLIENTS 4

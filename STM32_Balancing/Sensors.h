@@ -113,6 +113,7 @@ enum ImuInitStatus : uint8_t {
 
 static const uint8_t IMU_FLAG_STUCK     = 0x01;
 static const uint8_t IMU_FLAG_SATURATED = 0x02;
+static const uint8_t IMU_FLAG_ZERO      = 0x04;   // accel nol semua (chip reset / keluaran mati)
 
 struct ImuSample {
   int16_t  rawG[3];        // gyro mentah, kerangka SENSOR
@@ -155,6 +156,11 @@ static int16_t  imuCalMin[3]   = {0, 0, 0};
 static int16_t  imuCalMax[3]   = {0, 0, 0};
 static uint8_t  imuCalResult   = 0;   // 0 = tidak ada hasil baru, 1 = sukses, 2 = gagal (bergerak)
 static float    imuCalRangeDps = 0.0f;
+static float    imuCalAccFirst[2] = {0.0f, 0.0f};      // jumlah accel robot (x, z) di awal
+static float    imuCalAccLast[2]  = {0.0f, 0.0f};      // ... dan di akhir kalibrasi
+static float    imuCalPitchChangeDeg = 0.0f;
+static float    imuCalMeanDps  = 0.0f;                 // rata-rata gyro terbesar (nilai mutlak)
+static uint8_t  imuCalFail     = 0;   // 1 = maks-min, 2 = sudut berubah, 3 = rata-rata terlalu besar
 
 // ---------------------------------------------------------------------------
 // I2C tingkat rendah
@@ -323,7 +329,10 @@ inline bool imuCalStart() {
   imuCalActive = true;
   imuCalCount  = 0;
   for (uint8_t i = 0; i < 3; i++) { imuCalSum[i] = 0; imuCalMin[i] = 32767; imuCalMax[i] = -32768; }
+  imuCalAccFirst[0] = imuCalAccFirst[1] = 0.0f;
+  imuCalAccLast[0]  = imuCalAccLast[1]  = 0.0f;
   imuCalResult = 0;
+  imuCalFail   = 0;
   return true;
 }
 
@@ -341,18 +350,41 @@ inline void imuCalAccumulate() {
     if (v < imuCalMin[i]) imuCalMin[i] = v;
     if (v > imuCalMax[i]) imuCalMax[i] = v;
   }
+  // Arah gravitasi di awal dan di akhir (kerangka robot, bidang x-z = pitch)
+  if (imuCalCount < IMU_CAL_ANGLE_WINDOW) {
+    imuCalAccFirst[0] += imu.accRobot[0];
+    imuCalAccFirst[1] += imu.accRobot[2];
+  }
+  if (imuCalCount >= IMU_CAL_SAMPLES - IMU_CAL_ANGLE_WINDOW) {
+    imuCalAccLast[0] += imu.accRobot[0];
+    imuCalAccLast[1] += imu.accRobot[2];
+  }
   if (++imuCalCount < IMU_CAL_SAMPLES) return;
 
-  float maxRange = 0.0f;
+  float maxRange = 0.0f, maxMean = 0.0f, mean[3];
   for (uint8_t i = 0; i < 3; i++) {
     const float rng = (float)(imuCalMax[i] - imuCalMin[i]) * IMU_GYRO_DPS_PER_LSB;
     if (rng > maxRange) maxRange = rng;
+    mean[i] = ((float)imuCalSum[i] / (float)IMU_CAL_SAMPLES) * IMU_GYRO_DPS_PER_LSB;
+    if (fabsf(mean[i]) > maxMean) maxMean = fabsf(mean[i]);
   }
-  imuCalRangeDps = maxRange;
-  imuCalActive = false;
-  if (maxRange <= IMU_CAL_MAX_RANGE_DPS) {
-    for (uint8_t i = 0; i < 3; i++)
-      imuGyroBias[i] = ((float)imuCalSum[i] / (float)IMU_CAL_SAMPLES) * IMU_GYRO_DPS_PER_LSB;
+  float change = (atan2f(-imuCalAccLast[0],  imuCalAccLast[1]) -
+                  atan2f(-imuCalAccFirst[0], imuCalAccFirst[1])) * RAD_TO_DEG;
+  while (change >  180.0f) change -= 360.0f;
+  while (change < -180.0f) change += 360.0f;
+
+  imuCalRangeDps       = maxRange;
+  imuCalMeanDps        = maxMean;
+  imuCalPitchChangeDeg = fabsf(change);
+  imuCalActive         = false;
+
+  if      (maxRange > IMU_CAL_MAX_RANGE_DPS)                    imuCalFail = 1;
+  else if (imuCalPitchChangeDeg > IMU_CAL_MAX_PITCH_CHANGE_DEG) imuCalFail = 2;
+  else if (maxMean > IMU_CAL_MAX_MEAN_DPS)                      imuCalFail = 3;
+  else                                                          imuCalFail = 0;
+
+  if (imuCalFail == 0) {
+    for (uint8_t i = 0; i < 3; i++) imuGyroBias[i] = mean[i];
     imuCalibrated = true;
     imuCalResult = 1;
   } else {
@@ -423,6 +455,8 @@ inline bool imuUpdate() {
         imu.rawA[i] == 32767 || imu.rawA[i] == -32768) sat = true;
   }
   if (sat) { imuFlags |= IMU_FLAG_SATURATED; imuSatEvents++; }
+  // Accel nol di ketiga sumbu tidak mungkin dalam gravitasi 1 g: tolak seketika
+  if (imu.rawA[0] == 0 && imu.rawA[1] == 0 && imu.rawA[2] == 0) imuFlags |= IMU_FLAG_ZERO;
   imuValid = (imuFlags == 0);
 
   // Konversi satuan

@@ -128,10 +128,17 @@
 #define IMU_GYRO_FS_DPS         500      // pilihan: 245, 500, 1000, 2000
 #define IMU_READ_PERIOD_US      5000     // 200 Hz, dijadwalkan dengan micros(); dt dihitung nyata
 #define IMU_STARTUP_MS          100      // tunggu sensor stabil setelah konfigurasi (hanya di init)
-#define IMU_STUCK_SAMPLES       25       // sampel identik berturut-turut = data macet
+// Sampel identik berturut-turut = data macet. Noise sensor membuat 6 sumbu mustahil
+// sama persis berulang kali; 5 sampel = 25 ms pada 200 Hz.
+#define IMU_STUCK_SAMPLES       5
 #define IMU_ERR_RECOVER_COUNT   3        // gagal baca berturut-turut sebelum pemulihan bus I2C
 #define IMU_CAL_SAMPLES         200      // kalibrasi bias gyro: jumlah sampel (1 detik pada 200 Hz)
 #define IMU_CAL_MAX_RANGE_DPS   3.0f     // selisih maks-min gyro saat kalibrasi; lebih = robot bergerak
+// Putaran dengan kecepatan TETAP tidak terlihat dari selisih maks-min, jadi diperiksa juga:
+// perubahan sudut accel antara awal dan akhir kalibrasi, dan besar rata-rata gyro.
+#define IMU_CAL_ANGLE_WINDOW    20       // jumlah sampel awal dan akhir yang dirata-rata
+#define IMU_CAL_MAX_PITCH_CHANGE_DEG 2.0f
+#define IMU_CAL_MAX_MEAN_DPS    10.0f    // bias gyro wajar maksimum   TODO: VERIFIKASI datasheet
 #define IMU_PRINT_PERIOD_MS     100      // periode cetak perintah STREAM
 
 // Kerangka robot: X = maju, Y = kiri, Z = atas (tangan kanan).
@@ -218,7 +225,7 @@
 #define ENC_PRINT_PERIOD_MS     100      // periode cetak perintah ENCS
 
 // -----------------------------------------------------------------------------
-// 10. UART KE ESP32-C3  -  TAHAP 7 (satu arah: STM32 -> ESP32)
+// 10. UART KE ESP32-C3  -  TAHAP 7 (telemetri ke ESP32; dari ESP32 hanya perintah PID)
 // -----------------------------------------------------------------------------
 #define ESP_UART_BAUD           115200   // keputusan pengguna; ESP32 memakai nilai yang sama
 #define ESP_TELEMETRY_ENABLE    1
@@ -260,6 +267,15 @@
 // pada boot berikutnya. Ketik "SP 0" untuk kembali ke nol.
 #define PID_SETPOINT_DEG        0.0f
 #define PID_SETPOINT_LIMIT_DEG  10.0f
+
+// SUMBER GAIN: potensiometer (bawaan setelah boot) atau web dashboard.
+// 1 = web boleh mengambil alih Kp/Ki/Kd (hanya itu; web tidak bisa ARM/mematikan motor).
+// Nilai web dibatasi PID_K*_MAX, tidak disimpan, dan hilang saat STM32 reset.
+// Bila ESP32/Wi-Fi putus, STM32 tetap memakai nilai web terakhir (tidak melompat ke pot).
+// Kembali ke pot: tombol di web, atau perintah Serial "PIDSRC POT".
+#define PID_WEB_CONTROL_ENABLE  1
+// Gain bergerak bertahap: waktu untuk menempuh seluruh rentang 0..maks (detik)
+#define PID_GAIN_RAMP_S         0.5f
 
 // Penyimpanan di flash (Storage.h). Menyimpan menghentikan CPU 1-2 detik atau lebih,
 // jadi hanya dilakukan saat motor tidak aktif.

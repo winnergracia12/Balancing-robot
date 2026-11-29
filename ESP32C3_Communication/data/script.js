@@ -1,13 +1,23 @@
-// Dashboard hanya-tampil: hanya melakukan GET /data. Bentuk JSON dibuat oleh
-// webSendData() di WiFiWeb.h; tiruannya ada di preview/server.js.
+// Dashboard: GET /data untuk tampilan; POST /pid/source dan /pid/gains untuk PID.
+// Bentuk JSON dibuat oleh webSendData() di WiFiWeb.h; tiruannya ada di preview/server.js.
+// Yang ditampilkan sebagai "aktif" selalu nilai yang DILAPORKAN STM32, bukan isian form.
 const POLL_MS = 200;   // selang pembaruan halaman
 const STATES = [["DISARMED", ""], ["ARMED", "ok"], ["TRIPPED", "bad"]];
 const REASONS = ["", "Dimatikan manual", "Jatuh (miring melebihi batas)", "Data IMU basi",
                  "Sudut tidak valid", "Fault driver", "Baterai rendah"];
+// Indeks sama dengan CmdState di Communication.h
+const CMD_TEXT = ["", "Mengirim ke robot...", "Diterima robot.",
+                  "Ditolak: nilai di luar batas PID_*_MAX di STM32.",
+                  "Ditolak: robot tidak dalam mode web.", "Ditolak robot.",
+                  "Tidak ada balasan dari robot."];
 
 const el = id => document.getElementById(id);
 const set = (id, v) => { el(id).textContent = v; };
 const fix = (v, n) => (v === null || v === undefined) ? "--" : v.toFixed(n);
+
+let last = null;          // data terakhir
+let formFilled = false;   // isian form sudah diawali dari nilai robot
+let shownCmd = 0;         // status perintah yang sudah ditulis ke layar
 
 function banner(text) {
   el("banner").style.display = text ? "block" : "none";
@@ -15,9 +25,37 @@ function banner(text) {
   el("root").classList.toggle("stale", !!text);
 }
 
+function renderControls(d) {
+  const online = !!(d && d.have && d.link);
+  const web = !!(d && d.have && (d.flags & 128));
+  const busy = !!(d && d.cmd === 1);
+
+  set("src", !(d && d.have) ? "--" : web ? "WEB (potensiometer diabaikan)" : "potensiometer");
+  el("srcbtn").textContent = web ? "Kembali ke potensiometer" : "Atur PID dari web";
+  el("srcbtn").disabled = !online || busy;
+  el("sendbtn").disabled = !online || busy;
+  el("gainform").hidden = !web;
+
+  if (web && !formFilled) {                 // sekali saja, agar tidak menimpa ketikan
+    el("ikp").value = d.kp.toFixed(2);
+    el("iki").value = d.ki.toFixed(2);
+    el("ikd").value = d.kd.toFixed(3);
+    formFilled = true;
+  }
+  if (!web) formFilled = false;
+
+  set("potinfo", web ? "Potensiometer saat ini: Kp " + d.pkp.toFixed(2) +
+      ", Ki " + d.pki.toFixed(2) + ", Kd " + d.pkd.toFixed(3) : "");
+}
+
 function render(d) {
+  last = d;
+  renderControls(d);
   if (!d.have) {
     banner("Belum ada data dari STM32. Cek kabel PA9 ke GPIO20 dan GND.");
+    set("state", "--");
+    el("state").className = "pill";
+    set("reason", "");
     set("foot", "pesan rusak: " + d.bad);
     return;
   }
@@ -45,6 +83,11 @@ function render(d) {
   set("rpmR", (f & 16) ? fix(d.rpmR, 1) : "--");
   set("vbat", fix(d.vbat, 2));
   set("pct", d.pct === null ? "--" : d.pct);
+  // Tulis hanya saat berubah, agar pesan kesalahan isian tidak langsung tertimpa
+  if (d.cmd !== shownCmd) {
+    shownCmd = d.cmd;
+    if (d.cmd) set("cmdmsg", CMD_TEXT[d.cmd] || "");
+  }
 
   const note = el("batnote");
   if (d.vbat === null)   { note.textContent = "Baterai tidak terbaca."; note.className = "k"; }
@@ -57,6 +100,44 @@ function render(d) {
       " · pesan #" + d.seq + " · rusak " + d.bad);
 }
 
+async function post(url, params) {
+  set("cmdmsg", CMD_TEXT[1]);
+  try {
+    const r = await fetch(url, { method: "POST", body: new URLSearchParams(params) });
+    if (r.ok) shownCmd = -1;                      // tampilkan status berikutnya
+    else set("cmdmsg", "Gagal: " + await r.text());
+  } catch (e) {
+    set("cmdmsg", "Gagal: tidak tersambung ke ESP32.");
+  }
+}
+
+el("srcbtn").addEventListener("click", () => {
+  if (!last || !last.have) return;
+  const web = !!(last.flags & 128);
+  if (web) {
+    // Kembali ke pot mengubah gain: tunjukkan dulu nilainya
+    const ok = confirm("Kembali ke potensiometer? Gain akan berubah menjadi Kp " +
+        last.pkp.toFixed(2) + ", Ki " + last.pki.toFixed(2) + ", Kd " + last.pkd.toFixed(3) + ".");
+    if (!ok) return;
+  }
+  post("/pid/source", { web: web ? "0" : "1" });
+});
+
+el("gainform").addEventListener("submit", event => {
+  event.preventDefault();
+  const values = {};
+  for (const name of ["kp", "ki", "kd"]) {
+    const text = el("i" + name).value.trim().replace(",", ".");   // terima koma desimal
+    const number = Number(text);
+    if (text === "" || !isFinite(number) || number < 0) {
+      set("cmdmsg", "Isi " + name + " dengan angka tidak negatif.");
+      return;
+    }
+    values[name] = String(number);
+  }
+  post("/pid/gains", values);
+});
+
 async function poll() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 1500);
@@ -67,6 +148,8 @@ async function poll() {
     banner("Tidak tersambung ke ESP32. Cek Wi-Fi ponsel.");
     set("state", "--");
     el("state").className = "pill";
+    el("srcbtn").disabled = true;
+    el("sendbtn").disabled = true;
   } finally {
     clearTimeout(timer);
     setTimeout(poll, POLL_MS);

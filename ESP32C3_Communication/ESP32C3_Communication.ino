@@ -1,8 +1,9 @@
 // =============================================================================
 // ESP32C3_Communication.ino  -  ESP32-C3 SuperMini Plus (V2)
-// TAHAP 7: menerima telemetri STM32 lewat UART (satu arah).
+// TAHAP 7: UART dengan STM32 (telemetri masuk; keluar hanya perintah PID).
 // TAHAP 8: display ST7789 240x240 tanpa CS (Display.h).
-// TAHAP 9: hotspot + web dashboard HANYA TAMPIL (tidak bisa mematikan/mengubah apa pun).
+// TAHAP 9: hotspot + web dashboard. Yang bisa diubah dari web hanya sumber gain PID
+//          (potensiometer/web) dan nilai Kp/Ki/Kd. Tidak bisa ARM atau mematikan motor.
 //
 // Arduino IDE:
 //   Board             : ESP32C3 Dev Module
@@ -40,7 +41,7 @@ void setup() {
   delay(500);
 
   Serial.println();
-  Serial.println("=== ESP32C3_Communication - UART + display + web dashboard (hanya tampil) ===");
+  Serial.println("=== ESP32C3_Communication - UART + display + web dashboard ===");
 
   displayInit();
 

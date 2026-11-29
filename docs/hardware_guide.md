@@ -174,7 +174,8 @@ Display: VCC ke 3V3, GND ke GND. Modul tanpa pin CS, memakai SPI mode 3.
 - Hindari GPIO2, GPIO8, GPIO9 (strapping, LED, tombol BOOT). GPIO18/19 dipakai USB.
 - Bila gagal masuk mode download: tahan BOOT lalu tekan RESET.
 
-UART 115200 8N1, satu arah STM32 → ESP32. Format: [uart_protocol.md](uart_protocol.md).
+UART 115200 8N1, kedua arah (kabel TX dan RX diperlukan): telemetri STM32 → ESP32 dan
+perintah gain PID ESP32 → STM32. Format: [uart_protocol.md](uart_protocol.md).
 
 ## 7. Upload
 

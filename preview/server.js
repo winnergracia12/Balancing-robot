@@ -34,6 +34,13 @@ const SCENARIOS = ['armed', 'tripped', 'lowbat', 'nolink', 'nodata'];
 let scenario = 'armed';
 let seq = 0;
 
+// Tiruan sumber PID. Batas sama dengan PID_K*_MAX bawaan di STM32.
+const POT = { kp: 8.4, ki: 1.2, kd: 0.215 };
+const LIMIT = { kp: 20, ki: 50, kd: 1 };
+let webMode = false;
+let webGains = { ...POT };
+let cmd = 0;   // sama dengan CmdState: 2 diterima, 3 di luar batas, 4 bukan mode web
+
 // Bentuk harus sama dengan JSON dari webSendData() di WiFiWeb.h.
 // flags: 1 IMU ok, 2 filter, 4 PID aktif, 8 kalibrasi, 16 encoder, 32 cutoff diisi, 64 baterai rendah
 function mockData() {
@@ -49,7 +56,9 @@ function mockData() {
     mL: +(18 * Math.sin(t)).toFixed(1), mR: +(18 * Math.sin(t)).toFixed(1),
     rpmL: +(90 * Math.sin(t)).toFixed(1), rpmR: +(88 * Math.sin(t)).toFixed(1),
     vbat: 7.62, pct: 48, flags: 1 | 2 | 4 | 8 | 16,
+    pkp: POT.kp, pki: POT.ki, pkd: POT.kd, cmd,
   };
+  if (webMode) Object.assign(d, webGains, { flags: d.flags | 128 });
   if (scenario === 'tripped') {
     Object.assign(d, { state: 2, reason: 2, pitch: 41.3, out: 0, mL: 0, mR: 0, rpmL: 0, rpmR: 0 });
   } else if (scenario === 'lowbat') {
@@ -62,6 +71,29 @@ function mockData() {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
+
+  // Tiruan rute POST di WiFiWeb.h
+  if (req.method === 'POST' && (url.pathname === '/pid/source' || url.pathname === '/pid/gains')) {
+    let body = '';
+    req.on('data', chunk => { if (body.length < 1000) body += chunk; });
+    req.on('end', () => {
+      const params = new URLSearchParams(body);
+      if (url.pathname === '/pid/source') {
+        const toWeb = params.get('web') === '1';
+        if (toWeb && !webMode) webGains = { ...POT };
+        webMode = toWeb;
+        cmd = 2;
+      } else {
+        const g = { kp: Number(params.get('kp')), ki: Number(params.get('ki')), kd: Number(params.get('kd')) };
+        if (!webMode) cmd = 4;
+        else if (Object.keys(g).some(k => !(g[k] >= 0 && g[k] <= LIMIT[k]))) cmd = 3;
+        else { webGains = g; cmd = 2; }
+      }
+      res.writeHead(202, { 'Content-Type': 'text/plain' });
+      res.end('dikirim');
+    });
+    return;
+  }
 
   if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
 

@@ -7,7 +7,7 @@ dashboard. Balancing tidak bergantung pada ESP32 maupun Wi-Fi.
 ```text
  IMU ── I2C ──┐                                   ┌── SPI ── ST7789 240x240
  Encoder ─────┤                                   │
- Potensiometer┤── STM32F411 ── UART (satu arah) ── ESP32-C3 ── Wi-Fi hotspot ── Ponsel
+ Potensiometer┤── STM32F411 ────── UART ────────── ESP32-C3 ── Wi-Fi hotspot ── Ponsel
  Tombol ARM ──┤        │
  Baterai ─────┘        └── HW-627 (DRV8833) ── 2x motor N20
 ```
@@ -15,12 +15,12 @@ dashboard. Balancing tidak bergantung pada ESP32 maupun Wi-Fi.
 ## Fitur
 
 - Estimasi sudut dengan complementary filter, dibaca 200 Hz.
-- PID keseimbangan; Kp, Ki, Kd diatur lewat 3 potensiometer.
+- PID keseimbangan; Kp, Ki, Kd diatur lewat 3 potensiometer **atau** web dashboard.
 - Pembacaan encoder quadrature dengan mode encoder hardware (TIM2 dan TIM4).
 - Pemutusan motor otomatis dan ARM hanya lewat tombol fisik.
 - Pemantauan tegangan baterai dan watchdog.
 - Layar ST7789: status, baterai, suku PID, RPM, sudut.
-- Web dashboard dari hotspot ESP32 (**hanya menampilkan data**).
+- Web dashboard dari hotspot ESP32: menampilkan data dan mengubah gain PID.
 
 ## Komponen
 
@@ -191,7 +191,8 @@ Serial Monitor 115200 dengan line ending *Newline*.
 | `SAFE` | Status safety dan filter |
 | `PID`, `PIDS`, `SP <derajat>` | PID dan titik seimbang (`SP` disimpan di flash) |
 | `BAT` | Tegangan baterai |
-| `UART` | Status telemetri |
+| `UART` | Status telemetri dan perintah dari web |
+| `PIDSRC`, `PIDSRC POT` | Lihat sumber gain; paksa kembali ke potensiometer |
 | `HANG` | Sengaja menghentikan program untuk memicu watchdog |
 
 Saat keluaran PID aktif, perintah motor manual ditolak dan `S` mematikan motor.
@@ -208,6 +209,21 @@ boot berikutnya. Ketik `SP 0` untuk mengembalikan ke nol.
 
 Nama dan password diubah di `ESP32C3_Communication/config.h`.
 
+**Ganti password bawaan.** Siapa pun yang tersambung ke hotspot bisa mengubah gain PID,
+dan password bawaan tertulis di repositori ini.
+
+### Mengatur PID dari web
+
+1. Tekan **Atur PID dari web**. Potensiometer diabaikan; nilai awal sama dengan gain
+   yang sedang dipakai.
+2. Isi Kp, Ki, Kd (koma atau titik), lalu **Kirim nilai ke robot**. Angka "aktif" di
+   halaman adalah yang dilaporkan robot.
+3. **Kembali ke potensiometer** menampilkan dulu nilai pot yang akan dipakai.
+
+Nilai dibatasi `PID_KP_MAX`, `PID_KI_MAX`, `PID_KD_MAX`, berubah bertahap, dan tidak
+disimpan (reset STM32 kembali ke potensiometer). Bila Wi-Fi putus, robot tetap memakai
+nilai web terakhir. Layar menampilkan `POT` atau `WEB`.
+
 ## Konfigurasi penting
 
 Semua ada di `config.h` masing-masing sketch.
@@ -219,7 +235,9 @@ Semua ada di `config.h` masing-masing sketch.
 | `ENC_L_INVERT`, `ENC_R_INVERT` | `0` | Balik tanda encoder |
 | `IMU_ROBOT_*` | identitas | Pemetaan sumbu IMU ke robot |
 | `MOTOR_MAX_DUTY_PCT` | `40` | Batas duty motor (%) |
-| `PID_KP_MAX`, `PID_KI_MAX`, `PID_KD_MAX` | `20`, `50`, `1` | Gain saat potensiometer maksimum |
+| `PID_KP_MAX`, `PID_KI_MAX`, `PID_KD_MAX` | `20`, `50`, `1` | Gain saat potensiometer maksimum, juga batas web |
+| `PID_WEB_CONTROL_ENABLE` | `1` | `0` = web tidak bisa mengubah gain |
+| `PID_GAIN_RAMP_S` | `0.5` | Waktu perubahan gain bertahap (detik) |
 | `FALL_ANGLE_DEG` | `40` | Sudut jatuh |
 | `VBAT_WARN_V`, `VBAT_CUTOFF_V` | `0` (nonaktif) | Isi dengan tegangan pack 2S |
 | `USE_DRV_SLEEP_PIN`, `USE_DRV_FAULT_PIN` | `0` | Aktifkan pin EEP dan ULT driver |
@@ -229,6 +247,7 @@ Semua ada di `config.h` masing-masing sketch.
 
 - Motor nonaktif saat boot.
 - ARM hanya lewat tombol fisik. Serial, ESP32, dan web tidak bisa menyalakan motor.
+- Dari web hanya sumber dan nilai gain PID yang bisa diubah.
 - Motor mati dan terkunci bila miring lebih dari 40°, data IMU basi lebih dari 50 ms,
   atau baterai di bawah cutoff.
 - Watchdog mereset STM32 bila program macet.
@@ -251,7 +270,7 @@ Jangan mengedit `web_assets_gz.h` secara manual.
 
 - Deteksi encoder macet atau lepas.
 - Loop kecepatan atau posisi (PID saat ini hanya memakai sudut).
-- Kendali dari web.
+- Menghentikan atau menjalankan motor dari web.
 
 ## Dokumentasi
 

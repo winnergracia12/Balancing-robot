@@ -1,7 +1,7 @@
 // =============================================================================
 // BalanceControl.h  -  STM32_Balancing
 // TAHAP 4: estimasi sudut pitch dengan complementary filter.
-// TAHAP 5: PID keseimbangan, gain dari 3 potensiometer (bagian bawah file ini).
+// TAHAP 5: PID keseimbangan, gain dari 3 potensiometer ATAU web (bagian bawah file ini).
 //
 // Aturan file (header-only, tanpa .cpp): hanya di-include SEKALI dari .ino,
 // fungsi "inline", variabel "static". Tanpa alokasi dinamis, tanpa delay().
@@ -113,7 +113,15 @@ inline bool balanceUpdate() {
 static float    potPos[3]      = {0.0f, 0.0f, 0.0f};   // 0..1 setelah filter: Kp, Ki, Kd
 static uint8_t  potIndex       = 0;
 static uint32_t potLastMs      = 0;
-static float    pidKp = 0.0f, pidKi = 0.0f, pidKd = 0.0f;
+static float    pidKp = 0.0f, pidKi = 0.0f, pidKd = 0.0f;   // gain yang DIPAKAI PID
+static float    potKp = 0.0f, potKi = 0.0f, potKd = 0.0f;   // dari potensiometer
+static float    webKp = 0.0f, webKi = 0.0f, webKd = 0.0f;   // dari web
+enum PidSource : uint8_t { PID_SRC_POT = 0, PID_SRC_WEB = 1 };
+static PidSource pidSource    = PID_SRC_POT;                // selalu POT setelah boot
+static uint32_t  pidGainLastUs = 0;
+// Hasil perintah gain/sumber (dikirim balik ke ESP32 sebagai konfirmasi)
+enum PidCmdResult : uint8_t { PID_CMD_NONE = 0, PID_CMD_OK = 1, PID_CMD_RANGE = 2,
+                              PID_CMD_NOT_WEB = 3, PID_CMD_BAD = 4 };
 static float    pidSetpointDeg = PID_SETPOINT_DEG;
 static float    pidErrorDeg    = 0.0f;
 static float    pidPTerm = 0.0f, pidITerm = 0.0f, pidDTerm = 0.0f;
@@ -142,16 +150,63 @@ inline float potToGain(float pos, float maxGain) {
 }
 
 inline void potApplyGains() {
-  pidKp = potToGain(potPos[0], PID_KP_MAX);
-  pidKi = potToGain(potPos[1], PID_KI_MAX);
-  pidKd = potToGain(potPos[2], PID_KD_MAX);
+  potKp = potToGain(potPos[0], PID_KP_MAX);
+  potKi = potToGain(potPos[1], PID_KI_MAX);
+  potKd = potToGain(potPos[2], PID_KD_MAX);
 }
 
 inline void pidInit() {
   analogReadResolution(12);
   for (uint8_t i = 0; i < 3; i++) potPos[i] = potReadNorm(i);   // mulai dari posisi nyata
   potApplyGains();
+  pidSource = PID_SRC_POT;
+  pidKp = potKp; pidKi = potKi; pidKd = potKd;
   potLastMs = millis();
+  pidGainLastUs = micros();
+}
+
+inline float pidSlew(float current, float target, float maxStep) {
+  if (target > current + maxStep) return current + maxStep;
+  if (target < current - maxStep) return current - maxStep;
+  return target;
+}
+
+// Panggil tiap loop(): gain yang dipakai PID bergerak BERTAHAP menuju sumber aktif,
+// sehingga ganti sumber atau nilai baru tidak menyentak motor.
+inline void pidGainUpdate() {
+  const uint32_t now = micros();
+  float dt = (float)(uint32_t)(now - pidGainLastUs) * 1.0e-6f;
+  pidGainLastUs = now;
+  if (dt > 0.05f) dt = 0.05f;                       // setelah jeda panjang tetap bertahap
+  const float part = dt / PID_GAIN_RAMP_S;
+  const bool web = (pidSource == PID_SRC_WEB);
+  pidKp = pidSlew(pidKp, web ? webKp : potKp, PID_KP_MAX * part);
+  pidKi = pidSlew(pidKi, web ? webKi : potKi, PID_KI_MAX * part);
+  pidKd = pidSlew(pidKd, web ? webKd : potKd, PID_KD_MAX * part);
+}
+
+// Ganti sumber gain. Saat masuk ke WEB, nilai web diawali dari gain yang sedang
+// dipakai (tidak ada lompatan).
+inline PidCmdResult pidSetSource(PidSource src) {
+  if (src == PID_SRC_WEB) {
+#if PID_WEB_CONTROL_ENABLE
+    if (pidSource != PID_SRC_WEB) { webKp = pidKp; webKi = pidKi; webKd = pidKd; }
+#else
+    return PID_CMD_BAD;
+#endif
+  }
+  pidSource = src;
+  return PID_CMD_OK;
+}
+
+// Nilai gain dari web: hanya diterima dalam mode WEB dan dalam rentang
+inline PidCmdResult pidSetWebGains(float kp, float ki, float kd) {
+  if (pidSource != PID_SRC_WEB) return PID_CMD_NOT_WEB;
+  if (!isfinite(kp) || !isfinite(ki) || !isfinite(kd)) return PID_CMD_RANGE;
+  if (kp < 0.0f || kp > PID_KP_MAX || ki < 0.0f || ki > PID_KI_MAX ||
+      kd < 0.0f || kd > PID_KD_MAX) return PID_CMD_RANGE;
+  webKp = kp; webKi = ki; webKd = kd;
+  return PID_CMD_OK;
 }
 
 // Panggil tiap loop(): membaca SATU pot per periode (bergiliran) agar loop tetap ringan.

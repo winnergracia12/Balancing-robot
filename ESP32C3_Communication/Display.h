@@ -7,8 +7,8 @@
 //   | BATERAI                      |
 //   | 48%   [#######        ]      |  persen + batang
 //   |        7.62V                 |
-//   |        P      I      D       |
-//   |  K    8.40   1.20  0.215     |  gain (dari potensiometer)
+//   | POT    P      I      D       |  sumber gain: POT atau WEB
+//   |  K    8.40   1.20  0.215     |  gain yang dipakai
 //   |  %    12.3    0.0    4.1     |  sumbangan suku ke keluaran
 //   | RPM RODA   KIRI      KANAN   |
 //   |   123.4        -118.0        |
@@ -54,6 +54,7 @@ struct DisplayField {
 
 static DisplayField fState  = {  4,   5, 3,  8, "", 0};
 static DisplayField fPidOut = {154,   9, 2,  7, "", 0};
+static DisplayField fSrc    = {  4, 104, 2,  3, "", 0};   // sumber gain: POT / WEB
 static DisplayField fPct    = {  4,  48, 4,  4, "", 0};
 static DisplayField fVolt   = {110,  76, 2, 10, "", 0};
 static DisplayField fKp     = { 36, 124, 2,  5, "", 0};
@@ -193,7 +194,9 @@ inline void displayUpdate() {
     return;
   }
 
-  // PID: gain dan sumbangan suku
+  // PID: sumber gain, gain, dan sumbangan suku
+  if (t.flags & TLM_BIT_PID_WEB) displayPut(fSrc, "WEB", link ? COL_WARN : COL_DIM);
+  else                           displayPut(fSrc, "POT", link ? COL_OK : COL_DIM);
   snprintf(s, sizeof(s), "%5.2f", t.kp); displayPut(fKp, s, val);
   snprintf(s, sizeof(s), "%5.2f", t.ki); displayPut(fKi, s, val);
   snprintf(s, sizeof(s), "%5.3f", t.kd); displayPut(fKd, s, val);

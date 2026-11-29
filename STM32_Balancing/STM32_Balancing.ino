@@ -57,8 +57,9 @@
 //   BAT           tegangan baterai, ambang, status
 //   HANG          SENGAJA macet untuk menguji watchdog (roda TERANGKAT; WDG_TEST_CMD = 1)
 //
-// Telemetri ke ESP32 (tahap 7, satu arah):
-//   UART          jumlah pesan terkirim/dilewati dan pesan terakhir
+// UART ke ESP32 (tahap 7): telemetri keluar; dari web hanya sumber PID dan gain.
+//   UART          jumlah pesan terkirim/dilewati, perintah diterima, pesan terakhir
+//   PIDSRC [POT]  lihat sumber gain / paksa kembali ke potensiometer
 // =============================================================================
 #include <ctype.h>
 #include <stdlib.h>
@@ -133,6 +134,7 @@ inline void printHelp() {
   Serial.println(F("PID        cetak sekali (pot, gain, error, suku, keluaran)"));
   Serial.println(F("PIDS       hidup/mati cetak PID berkala"));
   Serial.println(F("SP <deg>   ubah titik seimbang (disimpan saat motor tidak aktif)"));
+  Serial.println(F("PIDSRC     lihat sumber gain; 'PIDSRC POT' kembali ke potensiometer"));
   Serial.println(F("--- BATERAI / WATCHDOG ---"));
   Serial.println(F("BAT        tegangan baterai dan ambang"));
   Serial.println(F("UART       status telemetri ke ESP32 dan pesan terakhir"));
@@ -162,7 +164,8 @@ inline void printPidLine() {
   Serial.print(F("pot="));    Serial.print(potPos[0] * 100.0f, 0);
   Serial.print('/');          Serial.print(potPos[1] * 100.0f, 0);
   Serial.print('/');          Serial.print(potPos[2] * 100.0f, 0);
-  Serial.print(F("% Kp="));   Serial.print(pidKp, 2);
+  Serial.print(F("% src="));  Serial.print(pidSource == PID_SRC_WEB ? F("WEB") : F("POT"));
+  Serial.print(F(" Kp="));    Serial.print(pidKp, 2);
   Serial.print(F(" Ki="));    Serial.print(pidKi, 2);
   Serial.print(F(" Kd="));    Serial.print(pidKd, 3);
   Serial.print(F(" sp="));    Serial.print(pidSetpointDeg, 2);
@@ -456,6 +459,13 @@ inline void handleCommand(char *line) {
   } else if (strcmp(cmd, "PIDS") == 0) {
     pidStreamOn = !pidStreamOn;
     Serial.println(pidStreamOn ? F("OK PID stream ON") : F("OK PID stream OFF"));
+  } else if (strcmp(cmd, "PIDSRC") == 0) {
+    if (arg != nullptr) {
+      for (char *p = arg; *p; ++p) *p = (char)toupper((unsigned char)*p);
+      if (strcmp(arg, "POT") == 0) pidSetSource(PID_SRC_POT);
+      else Serial.println(F("ERR: hanya 'PIDSRC POT' (nilai web dikirim dari web)"));
+    }
+    printPidLine();
   } else if (strcmp(cmd, "SP") == 0) {
     float sp;
     if (!parsePercent(arg, sp) || fabsf(sp) > PID_SETPOINT_LIMIT_DEG) {
@@ -472,7 +482,9 @@ inline void handleCommand(char *line) {
   } else if (strcmp(cmd, "UART") == 0) {
     Serial.print(F("[UART] baud="));   Serial.print(ESP_UART_BAUD);
     Serial.print(F(" terkirim="));     Serial.print(commSent);
-    Serial.print(F(" dilewati="));     Serial.println(commDropped);
+    Serial.print(F(" dilewati="));     Serial.print(commDropped);
+    Serial.print(F(" perintahDiterima=")); Serial.print(commRxGood);
+    Serial.print(F(" rusak="));        Serial.println(commRxBad);
     Serial.print(F("[UART] terakhir: ")); Serial.print(commLine);   // sudah diakhiri '\n'
     Serial.println();
 #if WDG_TEST_CMD
@@ -581,7 +593,7 @@ void setup() {
   if (imuCalStart()) Serial.println(F("[CAL] otomatis: JAGA ROBOT DIAM ~1 detik..."));
 #endif
 
-  commInit();                   // USART1 ke ESP32 (hanya mengirim)
+  commInit();                   // USART1 ke ESP32
 
   wdgStart();                   // TERAKHIR: setelah ini loop() wajib berjalan tepat waktu
   Serial.println(wdgRunning ? F("[WDG] watchdog aktif") : F("[WDG] PERINGATAN: watchdog TIDAK aktif"));
@@ -594,6 +606,7 @@ void loop() {
   //    baru PID boleh menggerakkan motor.
   encUpdate();
   potUpdate();
+  pidGainUpdate();                // gain bergerak bertahap menuju pot atau web
   vbatUpdate();
   bool newAngle = false;
   if (imuUpdate()) newAngle = balanceUpdate();
@@ -623,7 +636,19 @@ void loop() {
   }
 
   readSerial();
-  commUpdate();                 // telemetri ke ESP32; tidak pernah menunggu
+  commUpdate();                 // telemetri ke ESP32 + perintah PID; tidak pernah menunggu
+  if (commConsumeEvent()) {
+    Serial.print(F("[WEB] perintah PID, hasil="));
+    Serial.print(commAckCode == PID_CMD_OK ? F("diterima") : F("DITOLAK"));
+    Serial.print(F(" sumber="));
+    Serial.print(pidSource == PID_SRC_WEB ? F("WEB") : F("POT"));
+    if (pidSource == PID_SRC_WEB) {
+      Serial.print(F(" target Kp=")); Serial.print(webKp, 2);
+      Serial.print(F(" Ki="));        Serial.print(webKi, 2);
+      Serial.print(F(" Kd="));        Serial.print(webKd, 3);
+    }
+    Serial.println();
+  }
 
   const StoreResult sr = storeService();   // hanya menulis bila diminta dan motor tidak aktif
   if (sr == STORE_SAVED) {
@@ -646,9 +671,12 @@ void loop() {
     Serial.print(F(" Z="));  Serial.print(imuGyroBias[2], 3);
     Serial.print(F(" (rentang ")); Serial.print(imuCalRangeDps, 2); Serial.println(F(" dps)"));
   } else if (calRes == 2) {
-    Serial.print(F("[CAL] GAGAL: robot bergerak (rentang ")); Serial.print(imuCalRangeDps, 2);
-    Serial.print(F(" dps > ")); Serial.print(IMU_CAL_MAX_RANGE_DPS, 1);
-    Serial.println(F("). Bias lama dipertahankan."));
+    Serial.print(imuCalFail == 3 ? F("[CAL] GAGAL: rata-rata gyro terlalu besar")
+                                 : F("[CAL] GAGAL: robot bergerak"));
+    Serial.print(F(" (rentang="));  Serial.print(imuCalRangeDps, 2);
+    Serial.print(F("dps ubahSudut=")); Serial.print(imuCalPitchChangeDeg, 2);
+    Serial.print(F("deg rata2=")); Serial.print(imuCalMeanDps, 2);
+    Serial.println(F("dps). Bias lama dipertahankan; ketik CAL dengan robot diam."));
   }
 
   if (streamOn) {
