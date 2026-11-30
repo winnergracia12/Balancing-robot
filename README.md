@@ -4,12 +4,19 @@ Robot penyeimbang roda dua dengan dua mikrokontroler. **STM32F411** menjalankan 
 keseimbangan secara real-time, dan **ESP32-C3** menampilkan data di layar dan web
 dashboard. Balancing tidak bergantung pada ESP32 maupun Wi-Fi.
 
-```text
- IMU ── I2C ──┐                                   ┌── SPI ── ST7789 240x240
- Encoder ─────┤                                   │
- Potensiometer┤── STM32F411 ────── UART ────────── ESP32-C3 ── Wi-Fi hotspot ── Ponsel
- Tombol ARM ──┤        │
- Baterai ─────┘        └── HW-627 (DRV8833) ── 2x motor N20
+```mermaid
+flowchart LR
+    IMU["IMU LSM6DS3"] -->|I2C| STM
+    ENC["Encoder roda"] --> STM
+    POT["3x potensiometer"] --> STM
+    BTN["Tombol ARM"] --> STM
+    BAT["Tegangan baterai"] --> STM
+    STM["STM32F411<br/>loop keseimbangan"] -->|PWM| DRV["HW-627 (DRV8833)"]
+    DRV -->|fault| STM
+    DRV --> MOT["2x motor N20"]
+    STM <-->|UART| ESP["ESP32-C3"]
+    ESP -->|SPI| LCD["ST7789 240x240"]
+    ESP <-->|Wi-Fi hotspot| HP["Ponsel"]
 ```
 
 ## Fitur
@@ -23,6 +30,24 @@ dashboard. Balancing tidak bergantung pada ESP32 maupun Wi-Fi.
 - Layar ST7789: status, baterai, suku PID, RPM, sudut.
 - Web dashboard dari hotspot ESP32: menampilkan data, mengubah gain PID, kalibrasi,
   dan terminal serial.
+
+## Alur kontrol
+
+Dijalankan STM32 untuk setiap sampel IMU baru (200 Hz).
+
+```mermaid
+flowchart TD
+    IMU["IMU<br/>accel dan gyro"] --> FIL["Complementary filter<br/>pitch dan laju pitch"]
+    FIL --> SAFE["Safety<br/>sudut jatuh, data basi,<br/>fault driver, baterai"]
+    SAFE --> PID["PID<br/>error = pitch - setpoint"]
+    GAIN["Kp, Ki, Kd<br/>potensiometer atau web"] --> PID
+    PID --> LIM["Batas duty, soft-start,<br/>kompensasi deadband"]
+    LIM --> ARM{"ARMED?"}
+    ARM -->|ya| PWM["PWM ke kedua motor"]
+    ARM -->|tidak| OFF["Motor tidak digerakkan"]
+```
+
+Pembacaan encoder ditampilkan sebagai data, belum dipakai dalam PID.
 
 ## Komponen
 
@@ -80,11 +105,12 @@ Semua GPIO bekerja di **3,3 V**. Satukan semua GND.
 
 ### Daya
 
-```text
-2S1P 18650 → BMS → Fuse → Saklar utama
-    ├── Pembagi tegangan → PA2
-    ├── Buck 5 V (motor)  → Saklar motor → HW-627
-    └── Buck 5 V (logika) → STM32 dan ESP32-C3
+```mermaid
+flowchart LR
+    CELL["2S1P 18650"] --> BMS["BMS"] --> FUSE["Fuse"] --> SW["Saklar utama"]
+    SW --> DIV["Pembagi tegangan"] --> PA2["STM32 PA2"]
+    SW --> BM["Buck 5 V (motor)"] --> SWM["Saklar motor"] --> DRV["HW-627"]
+    SW --> BL["Buck 5 V (logika)"] --> MCU["STM32 dan ESP32-C3"]
 ```
 
 Motor N20 berrating 6 V tetapi disuplai 5 V. Bila suplai motor dan logika memakai sumber
