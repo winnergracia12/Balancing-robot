@@ -4,6 +4,14 @@ Robot penyeimbang roda dua dengan dua mikrokontroler. **STM32F411** menjalankan 
 keseimbangan secara real-time, dan **ESP32-C3** menampilkan data di layar dan web
 dashboard. Balancing tidak bergantung pada ESP32 maupun Wi-Fi.
 
+## Video
+
+<a href="https://youtube.com/shorts/Vq8xQEoH-B4">
+  <img src="docs/media/video_thumbnail.jpg" alt="Video robot balancing di YouTube" width="270">
+</a>
+
+[▶ Tonton di YouTube](https://youtube.com/shorts/Vq8xQEoH-B4)
+
 ```mermaid
 flowchart LR
     IMU["IMU LSM6DS3"] -->|I2C| STM
